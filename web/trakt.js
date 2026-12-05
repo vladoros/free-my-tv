@@ -154,8 +154,12 @@ var Trakt = (function () {
     if (renewing) { renewing.push(done); return; }
     renewing = [done];
     var refresh = v.refresh;
-    send('POST', '/oauth/token', {refresh_token: refresh, client_id: ID, redirect_uri: 'urn:ietf:wg:oauth:2.0:oob',
+    // Trakt registers new apps with http://localhost only; older ones have the urn: one. The one that works is kept.
+    var uris = v.redirect ? [v.redirect] : ['http://localhost', 'urn:ietf:wg:oauth:2.0:oob'];
+    (function attempt(u) {
+    send('POST', '/oauth/token', {refresh_token: refresh, client_id: ID, redirect_uri: uris[u],
         grant_type: 'refresh_token'}, '', function (s, t) {
+      if ((s === 400 || s === 401) && u + 1 < uris.length && load().refresh === refresh) { attempt(u + 1); return; }
       var waiting = renewing, err = null, access = '';
       renewing = null;
       if (load().refresh !== refresh) err = new Error('not signed in');   // signed out (or in again) meanwhile
@@ -166,9 +170,10 @@ var Trakt = (function () {
         err = new Error('Trakt signed this TV out');
         changed();
       } else if (s !== 200 || !t) err = new Error('Trakt returned HTTP ' + s);
-      else { keep(t); access = t.access_token; }
+      else { keep(t); var k = load(); k.redirect = uris[u]; save(k); access = t.access_token; }
       for (var i = 0; i < waiting.length; i++) waiting[i](err, access);
     });
+    })(0);
   }
 
   function get(path, done) {
