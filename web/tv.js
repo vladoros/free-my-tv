@@ -162,6 +162,8 @@ var TV = (function () {
   // A 2023 Q60C (Tizen 9 in Brazil) ships Globoplay as org.tizen.globoplayapp.
   // A 2023 CU7700 (Tizen 9) leaves `show` unset on ~500 apps: Samsung's system namespaces go, but for the store,
   // SmartThings, Apple TV (aria-video), TV Plus, Gaming Hub and Windows 365.
+  // Frames of 2022 to 2025 (CleanFrame's lists) also list the e-manuals, the pop-up and CMS pieces, the account
+  // extension, the cast settings and the privacy choices as apps.
   var SAMSUNG_HIDDEN = new RegExp('^(org\\.volt\\.|org\\.tizen\\.(?!browser$|netflix|primevideo$|globoplay)|org\\.tizen\\.netflixlowmem$|ise-|ug-|d75857a5-)' +
       '|[Ss]ervice$|[Dd]aemon|Preview$|syspopup|[Hh]elper$|AdPlayer|AdSuite|[Kk]eyboard|\\.OTApp$' +
       '|^com\\.samsung\\.calendar-account-manager' +
@@ -170,6 +172,7 @@ var TV = (function () {
       '|^com\\.samsung\\.(ep[-.]|rdm[-.]|SelfDiagnosis$|mtm-banner$|hitcomp$|video-test$)' +
       '|^com\\.sausng\\.' +
       '|^adplatform\\.' +
+      '|\\.emanual$|^2022ePop|^WykOS4t4F0\\.|WebAccountExtension$|CastSettingsApp$|PrivacyChoices$' +
       '|^(unified-drm-|lib-|p2p-asm|mobilebff$|comss$|acm-watcher$|dmr_service_app$|aifw-|csapi-|capi-|ep-|test-|emergency-log-transmitter$|samsung-easy-support$)');
 
   // Samsung apps whose iconPath is Tizen's generic pinwheel (a valid image, so onerror never fires): our own icons.
@@ -221,6 +224,7 @@ var TV = (function () {
 
   // Samsung's settings menu on Tizen 3, which answers no "settings" app control.
   var SAMSUNG_MENU = 'org.tizen.menu';
+  var SAMSUNG_HOME = 'com.samsung.tv.csfs';   // Samsung's own Home, where newer TVs have it (CleanFrame found it on Tizen 9)
 
   // Samsung's live TV viewer: it shows whichever source the TV is on (the antenna, or the HDMI picked here).
   var SAMSUNG_VIEWER = 'org.tizen.tv-viewer';
@@ -283,6 +287,9 @@ var TV = (function () {
   // MARK: - Samsung
 
   function samsungApps(done) {
+    // A big catalogue (a 2025 Frame, CleanFrame) can answer slowly, and a call that never answers would leave the shelf empty.
+    var over = false, timer = setTimeout(function () { finish([]); }, 20000);
+    function finish(list) { if (over) return; over = true; clearTimeout(timer); done(list); }
     try {
       window.tizen.application.getAppsInfo(function (list) {
         var out = [];
@@ -304,10 +311,10 @@ var TV = (function () {
         if (store) out = out.filter(function (x) { return x.id.indexOf('org.tizen.netflix') !== 0; });
         // Smart Hub keeps its own order, which isn't readable: the same alphabetical order as All Apps elsewhere.
         out.sort(function (x, y) { var a = x.title.toLowerCase(), b = y.title.toLowerCase(); return a < b ? -1 : a > b ? 1 : 0; });
-        done(out);
-      }, function () { done([]); });
+        finish(out);
+      }, function () { finish([]); });
     } catch (e) {
-      done([]);
+      finish([]);
     }
   }
 
@@ -653,11 +660,16 @@ var TV = (function () {
         if (v.buildVersion) out.firmware = v.buildVersion;
         if (v.model) out.model = v.model;
       });
+      // Not gated on `status`: some firmware reports it as something other than 'ON' while connected.
+      var address = function (v) {
+        var ip = v && v.ipAddress;
+        return ip && ip !== '0.0.0.0' && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip : '';
+      };
       property('ETHERNET_NETWORK', function (v) {
-        if (v.status === 'ON' && v.ipAddress) out.ip = v.ipAddress;
+        out.ip = address(v) || out.ip;
       });
       property('WIFI_NETWORK', function (v) {
-        if (v.status === 'ON' && v.ipAddress && !out.ip) out.ip = v.ipAddress;
+        out.ip = out.ip || address(v);
       });
     } else {
       out = {model: 'OLED55C1', firmware: '03.33.85', system: 'webOS 6.0', version: 'preview', ip: '192.168.1.50'};
@@ -812,6 +824,31 @@ var TV = (function () {
     }, 400);
   }
 
+  /** How the TV is connected: done('ethernet'), done('wifi') or done('') (no address, or no answer). */
+  function network(done) {
+    if (webos) {
+      luna('luna://com.palm.connectionmanager/getStatus', {}, function (res) {
+        var wired = (res && res.wired) || {}, wifi = (res && res.wifi) || {};
+        done(wired.state === 'connected' ? 'ethernet' : wifi.state === 'connected' ? 'wifi' : '');
+      });
+    } else if (samsung) {
+      // As in About: an address says it's connected, `status` doesn't on some firmware.
+      var up = function (name, got) {
+        try {
+          window.tizen.systeminfo.getPropertyValue(name, function (v) {
+            got(!!v && !!v.ipAddress && v.ipAddress !== '0.0.0.0' && /^\d+\.\d+\.\d+\.\d+$/.test(v.ipAddress));
+          }, function () { got(false); });
+        } catch (e) { got(false); }
+      };
+      up('ETHERNET_NETWORK', function (wired) {
+        if (wired) { done('ethernet'); return; }
+        up('WIFI_NETWORK', function (wifi) { done(wifi ? 'wifi' : ''); });
+      });
+    } else {
+      setTimeout(function () { done('wifi'); }, 0);
+    }
+  }
+
   // MARK: - The TV, whichever it is
 
   return {
@@ -961,6 +998,9 @@ var TV = (function () {
       });
     },
 
+    /** 'ethernet', 'wifi' or '': how the TV is connected right now. */
+    network: network,
+
     /** The TV's own settings; done(ok). */
     settings: function (done) {
       if (samsung) samsungSettings(done);
@@ -972,6 +1012,15 @@ var TV = (function () {
 
     /** LG: keeps the TV's screensaver away while ours will take over (`hold` says when). */
     holdScreenSaver: holdScreenSaver,
+
+    /** Samsung: whether this TV has its original Home app (Smart Hub), which Back on the first screen can offer. */
+    hasHome: function () {
+      if (!samsung) return false;
+      try { return !!window.tizen.application.getAppInfo(SAMSUNG_HOME); } catch (e) { return false; }
+    },
+
+    /** Samsung: opens the original Home app; done(ok). */
+    openHome: function (done) { samsungLaunch(SAMSUNG_HOME, done); },
 
     /** Back on the first screen: back to wherever the person came from. */
     back: function () {

@@ -425,7 +425,8 @@ entries; its system pieces are in `PROTECTED`. USB debugging opens ADB on 5555 t
   once the person signs in on the TV), Plex's account and your Plex server (once the person signs in to Plex on the
   TV), TVmaze (LG and Samsung, only with Home Settings' *Picks without a key* on, `Prefs.keylessPicks`, off by default,
   and no TMDB key: `fetchMaze` in `web/data.js`, shows only, pictures only from static.tvmaze.com and never past 1920
-  wide on a `lite` TV) and GitHub's releases (Updates): new sources (such as Stremio) must not add network calls
+  wide on a `lite` TV) and GitHub's releases (Updates): LG and Samsung's `web/` also reads Jolpica (`api.jolpi.ca`, the community successor to
+  Ergast) for the Formula 1 season, its podiums and a race's full results; new sources (such as Stremio) must not add network calls
   without the owner's OK.
 - Plex sign-in (`Plex`, `:home` only, like Trakt): Plex's own row in *Continue Watching apps* (always listed when Plex
   is installed, and while signed in even without it) opens a small menu, sign in or out (or cancel a sign-in) and
@@ -928,7 +929,7 @@ entries; its system pieces are in `PROTECTED`. USB debugging opens ADB on 5555 t
   on (a `HOME_BACK` job; in the first 3 minutes after a start it waits until then, at most 10 an hour). Untested on
   the TV.
 - After any change, `./build.sh` must end with `Built FreeMyTV.apk`.
-- LG and Samsung (`web/`): plain ES5 JavaScript and CSS without variables, grid or backdrop-filter, since older TVs
+- LG and Samsung (`web/`): plain ES5 JavaScript and CSS without variables, grid, backdrop-filter, `inset` or flex `gap`, since older TVs
   (webOS 3 and 4, Tizen 3) run a Chromium from 2015 to 2017 (`tools/check.sh` greps for all of these); only transform
   and opacity animate. Tizen 2.4 (2016) runs WebKit 538: no Intl (`fmt` in data.js rounds by hand), SVGs need a width
   and height, and `tv.js` adds a `lite` class there that turns off shadows and transitions, which its GPU can't keep up
@@ -1001,10 +1002,36 @@ entries; its system pieces are in `PROTECTED`. USB debugging opens ADB on 5555 t
   Brazilian rating, a failed check, an older list or a new source of picks stays out (`tests/WebKidsTest.js`). TVmaze's
   picks have no rating, so with it there are none without a TMDB key, and *Picks without a key* isn't offered.
   `web/home.js` follows `HomeView`'s layout and behavior, so a design change on
-  Android belongs there too. Text: the same catalogues as Android, packed into `i18n.js` by `tools/webapp.py` (only
+  Android belongs there too (the `tweaks` look settings, Font, the wallpaper picker and the shelf editor's Undo, exist only in `web/`).
+  The drawer is the whole screen: the home slides away for it (1020 px, `drawer-open` in home.css) and the inputs, the
+  weather and prices, and the Formula 1 season fill 110 to 972. The season is the row under the keys, above the weather and
+  prices cards and as tall as them (`Data.races` in data.js: Jolpica's schedule and one results page per podium place, cached
+  six hours in localStorage): a card per race with the top three and their teams, or, before it's run, when each of the
+  weekend's sessions starts. The latest run is focused when it opens, ← → along the season,
+  OK opens the race's full classification (`Data.raceResults`, kept in localStorage for good once a race is run; the
+  podium already there shows while it comes) or the weekend's timetable, Back returns to the row, ↑ to the keys and
+  ↓ has nothing below it (the weather and prices take no focus); from the keys ↓ reaches the season, ↑ closes the drawer.
+  The picks come only from the apps on the shelf (`Data.setApps(shelf)`), each service fetched on its own so every app has a share;
+  Plex and YouTube are `SERVICES` entries flagged free-with-ads (their free titles count, with no release window). The web app
+  has no title links: Netflix on Tizen 5 ignored the `PAYLOAD` meta tag and a search address, so a pick opens its app's home.
+  A TMDB service in the region that `SERVICES` doesn't know joins when its plain name (`plain()`: no case, accents or
+  punctuation) equals an app's on the TV and a title's own list has it by subscription (`hasTitles`, cached a day):
+  keyed `app:<id>`, off until switched on in Picks from (`Prefs.byName`, `servicesOn`), as on Android; Plex and YouTube never.
+  OK and Back act once per press (`held` in `home.js`, cleared when the app is left: launching an app swallows the key's release).
+  On Samsung, Back on the first screen opens a Stay / Samsung Home sheet only where `getAppInfo('com.samsung.tv.csfs')` answers. Text: the same catalogues as Android, packed into `i18n.js` by `tools/webapp.py` (only
   the keys `web/` uses): `tr('Live TV')`, `trf('{n} min ago', {n: 12})`, `plural('plural|…', n)` and
   `formatDate('format|h:mm a', at)` (the catalogue's SimpleDateFormat pattern, written by `web/strings.js`), and
   `tools/translate.py` reads those calls too. Built without a city (`--generic`), `web/zones.js`
   (`tools/make_zones.py`, from the tz database) turns the TV's time zone into the city, the currency and the region.
+  Trakt, Immich and the status icons are in `web/` too. Trakt (`trakt_client_id` in `CONFIG`) is the same device
+  sign-in with PKCE in `Data` (its own `sha256`, as old TVs have no `crypto.subtle`), the tokens in localStorage
+  (`fmtv.trakt`) and one picks pool as on Android (`take`: in progress, then watchlist and recommended, then TMDB's); it
+  asks Trakt again only every 10 minutes (`last_activities`), and unlike Android it doesn't reuse the last list's
+  details. Immich (`immich_server` in `CONFIG`, checked in `tools/webapp.py` like `build.sh`'s `lan_server`) is the
+  screensaver's photos only, a random 40 every 6 hours as the server's `preview` size: the key is typed on the TV
+  (Home Settings > Immich key, in `Prefs`, since there is no adb) and goes in the image address as `?apiKey=`, because an
+  image can't carry a header; only the ids are cached. Status icons are Wi-Fi or Ethernet (`TV.network`: LG's
+  `connectionmanager`, Samsung's `ETHERNET_NETWORK` and `WIFI_NETWORK`); no web API shows Bluetooth or a USB drive.
+  None of these has run on a TV, only in a fake-network test and a DOM stand-in.
   `tools/webapp.py` is what both builds share. Preview: `python3 webos/build.py --preview` (or `tizen/build.py`), then
   open `out/webos/index.html` in a browser (a stand-in lists sample apps).

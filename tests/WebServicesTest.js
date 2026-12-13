@@ -45,7 +45,8 @@ function run(apps, stored, at) {
     var x = this, url = x.url, body = null, m;
     requests.push(url);
     if (url.indexOf('api.tmdb.org') < 0) body = null;
-    else if (url.indexOf('/watch/providers/movie') >= 0) body = {results: PROVIDERS};
+    // Both lists carry the same services: each must be asked for only once.
+    else if (/\/watch\/providers\/(movie|tv)/.test(url)) body = {results: PROVIDERS};
     else if (url.indexOf('/trending/') >= 0) body = {results: []};
     else if (url.indexOf('/discover/movie') >= 0) {
       body = {results: [1, 2, 3, 4].map(function (id) { return {id: id, title: TITLES[id].title, backdrop_path: '/b' + id + '.jpg'}; })};

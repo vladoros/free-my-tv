@@ -1,7 +1,7 @@
 /*
  * The home screen on a 1920 × 1080 stage, with the Android app's measurements (HomeView): the title and tabs at the top
  * left, icon-only glass buttons at the top right, three picks, and the glass shelf at the bottom; ↓ on the shelf opens
- * the drawer (inputs, shortcuts, weather, prices). Light by day, dark from sunset to sunrise.
+ * the drawer (inputs, shortcuts, weather, prices, and the Formula 1 season). Light by day, dark from sunset to sunrise.
  * No CSS variables, grid or backdrop-filter: older LG TVs (webOS 3 and 4) don't have them, and blur is too heavy for
  * their GPUs. Only transform and opacity animate.
  */
@@ -15,6 +15,22 @@
 @font-face { font-family: 'Inter'; src: url('fonts/Inter-Medium.woff2') format('woff2'), url('fonts/InterVariable.ttf') format('truetype'); font-weight: 500; }
 @font-face { font-family: 'Inter'; src: url('fonts/Inter-SemiBold.woff2') format('woff2'), url('fonts/InterVariable.ttf') format('truetype'); font-weight: 600; }
 @font-face { font-family: 'Inter'; src: url('fonts/Inter-Bold.woff2') format('woff2'), url('fonts/InterVariable.ttf') format('truetype'); font-weight: 700; }
+/* The three other faces (Home Settings, Font), both under the SIL Open Font License: see fonts/. */
+@font-face {
+  font-family: 'Manrope';
+  src: url('fonts/Manrope-Variable.ttf') format('truetype');
+  font-weight: 200 800;
+}
+@font-face {
+  font-family: 'Geist';
+  src: url('fonts/Geist-Variable.ttf') format('truetype');
+  font-weight: 100 900;
+}
+@font-face {
+  font-family: 'Newsreader';
+  src: url('fonts/Newsreader-Variable.ttf') format('truetype');
+  font-weight: 200 800;
+}
 
 html, body {
   margin: 0;
@@ -85,14 +101,17 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   -webkit-transition: -webkit-transform 0.38s cubic-bezier(0.32, 0.72, 0.2, 1), opacity 0.28s;
   transition: transform 0.38s cubic-bezier(0.32, 0.72, 0.2, 1), opacity 0.28s;
 }
-.drawer-open #home { -webkit-transform: translateY(-560px); transform: translateY(-560px); }
+/* Their own layers, so the slide is moved by the GPU and never repainted. */
+#home, #drawer { will-change: transform, opacity; }
+/* The drawer fills the screen (the keys, the weather and the season, 110 to 972), so the home leaves it entirely. */
+.drawer-open #home { -webkit-transform: translateY(-1020px); transform: translateY(-1020px); }
 #top { -webkit-transition: opacity 0.2s; transition: opacity 0.2s; }
 .drawer-open #top { opacity: 0; }
-#drawer { -webkit-transform: translateY(560px); transform: translateY(560px); opacity: 0; }
+#drawer { -webkit-transform: translateY(1020px); transform: translateY(1020px); opacity: 0; }
 .drawer-open #drawer { -webkit-transform: none; transform: none; opacity: 1; }
-/* Closed, it still spans the screen below the shelf: only its keys take the pointer, and only when it's open. */
+/* Closed, it sits just below the screen: only its keys and race tiles take the pointer, and only when it's open. */
 #drawer { pointer-events: none; }
-.drawer-open #drawer .key { pointer-events: auto; }
+.drawer-open #drawer .key, .drawer-open #drawer .race { pointer-events: auto; }
 
 /* MARK: - Title and tabs */
 
@@ -110,6 +129,11 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   -webkit-transition: color 2s;
   transition: color 2s;
 }
+
+/* Wi-Fi or Ethernet after the title, on the line of the round buttons (home.js sets its left). */
+#status { position: absolute; top: 88px; height: 30px; color: rgba(29, 29, 31, 0.85); -webkit-transition: color 2s; transition: color 2s; }
+#status .sym { width: 30px; height: 30px; }
+.night #status { color: rgba(245, 245, 247, 0.85); }
 
 #tabs { position: absolute; left: 54px; top: 158px; height: 68px; white-space: nowrap; }
 .tab {
@@ -337,6 +361,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #clock .date { display: block; font-size: 40px; font-weight: 500; letter-spacing: 0; margin-top: 18px; color: #6E6E73; }
 .no-picks #clock { display: block; }
 .no-key #title, .no-key #tabs { visibility: hidden; }
+/* Picks off (Home Settings): the Explore/Movies/Shows heading goes too, leaving the clock, the shelf and the panels. */
+.picks-off #title, .picks-off #tabs { display: none; }
+
 /* TVmaze's picks (no TMDB key) are shows only: "Shows" alone, as the list's name. */
 .shows-only .tab:nth-child(1), .shows-only .tab:nth-child(2) { display: none; }
 .night #clock { color: #F5F5F7; }
@@ -404,6 +431,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   top: 0;
   right: 0;
   height: 50%;
+  /* Rounded itself: while it fades in, the tile's clip doesn't round it yet and its corners show square. */
+  border-radius: 22px 22px 0 0;
   background: -webkit-linear-gradient(top, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0));
   background: linear-gradient(rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0));
   opacity: 0;
@@ -420,7 +449,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* MARK: - Drawer: inputs and shortcuts, weather, prices */
 
-.row-title { position: absolute; top: 494px; font-size: 25px; font-weight: 600; color: #6E6E73; white-space: nowrap; }
+/* A line box of its own: the TV's fallback font has taller metrics than Inter, and a loose title crowded the row below. */
+.row-title { position: absolute; top: 110px; height: 30px; line-height: 30px; font-size: 25px; font-weight: 600; color: #6E6E73; white-space: nowrap; }
 .night .row-title { color: rgba(255, 255, 255, 0.7); }
 
 .glass {
@@ -434,9 +464,89 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3), inset 0 1.5px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
 }
 
+/* Formula 1: a card per race of the season, as tall as the weather card below it, its podium once it's run, or the
+   weekend's sessions until then. */
+#races { position: absolute; left: 80px; top: 306px; width: 1760px; height: 342px; }
+#races.hide { display: none; }
+/* With no season to show (Jolpica unreachable), the weather and prices take the row's place. */
+#races.hide ~ .panel { top: 306px; }
+#races .row-title { top: 0; }
+#racetrack {
+  position: absolute;
+  left: 0;
+  top: 42px;
+  width: 8200px;
+  height: 300px;
+  -webkit-transition: -webkit-transform 0.3s cubic-bezier(0.2, 0.9, 0.3, 1);
+  transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.race {
+  position: absolute;
+  top: 0;
+  width: 340px;
+  height: 300px;
+  padding: 18px;
+  box-sizing: border-box;
+  border-radius: 26px;
+  color: #1D1D1F;
+  -webkit-transition: -webkit-transform 0.19s cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 0.19s, background-color 0.14s;
+  transition: transform 0.19s cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 0.19s, background-color 0.14s;
+}
+.race .top { height: 28px; line-height: 28px; font-size: 19px; font-weight: 500; color: #8E8E93; white-space: nowrap; overflow: hidden; }
+/* The round sits in a capsule with room above and below the number, not a bare digit on the line. (Not ".round":
+   that class is the Live TV / HDMI / Settings circle, and its absolute placement would drop this one onto the name.) */
+.race .num { display: inline-block; min-width: 16px; height: 28px; line-height: 28px; padding: 0 10px; border-radius: 14px; background: rgba(0, 0, 0, 0.06); text-align: center; vertical-align: top; font-size: 18px; font-weight: 600; }
+.race .where { margin-left: 10px; }
+/* A line box of its own for each: the TV's fallback font has taller metrics than Inter, and without it the name's
+   descenders reach into the date below. */
+.race .name {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  top: 52px;
+  height: 36px;
+  line-height: 36px;
+  font-size: 27px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.race .date { position: absolute; left: 18px; right: 18px; top: 98px; height: 28px; line-height: 28px; font-size: 20px; font-weight: 500; color: #6E6E73; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.race .podium { position: absolute; left: 15px; right: 12px; top: 138px; }
+.race .place, .race .sess { position: relative; }
+/* Three places over the same room four sessions take, so every tile ends its rows at the same line. */
+.race .place { height: 46px; line-height: 46px; }
+.race .sess { height: 34px; line-height: 34px; }
+.race .bar { position: absolute; left: 0; top: 17px; width: 3px; height: 12px; border-radius: 2px; }
+.race .p { position: absolute; left: 9px; width: 16px; font-size: 18px; font-weight: 600; color: #8E8E93; text-align: right; }
+.race .code { position: absolute; left: 34px; font-size: 21px; font-weight: 700; letter-spacing: 0.03em; }
+.race .who { position: absolute; left: 88px; right: 0; font-size: 21px; font-weight: 500; color: #3C3C43; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.race .team { margin-left: 8px; font-size: 18px; font-weight: 500; color: #8E8E93; }
+/* A race still to come: when each session starts, in the TV's own time. */
+.race .sess .l { position: absolute; left: 0; max-width: 64%; font-size: 20px; font-weight: 500; color: #6E6E73; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.race .sess .t { position: absolute; right: 0; font-size: 20px; font-weight: 500; color: #3C3C43; white-space: nowrap; -webkit-font-feature-settings: 'tnum'; font-feature-settings: 'tnum'; }
+.race.focus { background: #F5F5F7; -webkit-transform: scale(1.04); transform: scale(1.04); box-shadow: 0 16px 34px rgba(0, 0, 0, 0.42); z-index: 2; }
+.night .race { color: rgba(255, 255, 255, 0.95); }
+.night .race .top, .night .race .date { color: rgba(255, 255, 255, 0.6); }
+.night .race .num { background: rgba(255, 255, 255, 0.12); }
+.night .race .p { color: rgba(255, 255, 255, 0.55); }
+.night .race .who { color: rgba(255, 255, 255, 0.82); }
+.night .race .team { color: rgba(255, 255, 255, 0.55); }
+.night .race .sess .l { color: rgba(255, 255, 255, 0.55); }
+.night .race .sess .t { color: rgba(255, 255, 255, 0.85); }
+.night .race.focus { color: #1C1C1E; }
+.night .race.focus .top, .night .race.focus .date { color: #6E6E73; }
+.night .race.focus .num { background: rgba(0, 0, 0, 0.06); }
+.night .race.focus .p { color: #8E8E93; }
+.night .race.focus .who { color: #3C3C43; }
+.night .race.focus .team, .night .race.focus .sess .l { color: #8E8E93; }
+.night .race.focus .sess .t { color: #3C3C43; }
+
 .key {
   position: absolute;
-  top: 540px;
+  top: 156px;
   height: 126px;
   border-radius: 20px;
   text-align: center;
@@ -452,7 +562,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .night .key.off { color: rgba(255, 255, 255, 0.42); }
 .night .key.focus { color: #1C1C1E; }
 
-.panel { position: absolute; top: 708px; height: 300px; border-radius: 30px; overflow: hidden; color: #1D1D1F; }
+.panel { position: absolute; top: 672px; height: 300px; border-radius: 30px; overflow: hidden; color: #1D1D1F; }
 .night .panel { color: #F5F5F7; }
 .panel .head { position: absolute; left: 34px; top: 30px; font-size: 25px; font-weight: 600; color: #6E6E73; white-space: nowrap; }
 .panel .side { position: absolute; right: 34px; top: 33px; font-size: 21px; font-weight: 500; color: #8E8E93; white-space: nowrap; }
@@ -532,7 +642,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .cell.focus .face { -webkit-transform: scale(1.08); transform: scale(1.08); box-shadow: 0 16px 34px rgba(0, 0, 0, 0.55), inset 0 0 0 2px rgba(255, 255, 255, 0.4); }
 .cell.focus .label { color: #FFF; }
 
-#settings .box, #shelfedit .box, #langpick .box, #citypick .box, #keypick .box, #about .box {
+#settings .box, #shelfedit .box, #langpick .box, #citypick .box, #keypick .box, #about .box, #leavepick .box, #wallpick .box, #raceinfo .box {
   position: absolute;
   left: 560px;
   top: 150px;
@@ -544,6 +654,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   background: linear-gradient(rgba(34, 36, 44, 0.96), rgba(18, 20, 26, 0.97));
   box-shadow: 0 40px 90px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
+/* Wallpaper: no scrim, the home screen behind is the preview; the list sits at the left. */
+#wallpick { background: none; }
+#wallpick .box { left: 80px; width: 640px; }
 .box .title { font-size: 38px; font-weight: 700; padding: 6px 18px 18px; letter-spacing: -0.01em; }
 .box .title .sym { width: 36px; height: 36px; vertical-align: -5px; margin-right: 14px; color: rgba(255, 255, 255, 0.85); }
 .box .list { position: relative; overflow: hidden; }
@@ -598,12 +711,30 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #ambient .temp { font-size: 118px; font-weight: 200; line-height: 1; -webkit-font-feature-settings: 'tnum'; font-feature-settings: 'tnum'; }
 #ambient .cond { margin-top: 8px; font-size: 30px; font-weight: 500; color: rgba(245, 245, 247, 0.6); }
 
+/* One race: the classification, or the sessions of a weekend still to come, in two columns. */
+#raceinfo .box { left: 140px; top: 110px; width: 1640px; }
+#raceinfo .f1when { margin-top: -12px; padding: 0 18px; font-size: 24px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
+#raceinfo .f1cols { position: relative; margin-top: 24px; }
+#raceinfo .f1col { position: absolute; left: 0; top: 0; width: 760px; }
+#raceinfo .f1col.b { left: 800px; }
+#raceinfo .f1res { position: relative; height: 52px; line-height: 52px; font-size: 24px; white-space: nowrap; }
+#raceinfo .f1res .p { position: absolute; left: 0; width: 36px; text-align: right; font-size: 22px; font-weight: 600; color: rgba(255, 255, 255, 0.45); }
+#raceinfo .f1res .bar { position: absolute; left: 50px; top: 20px; width: 4px; height: 13px; border-radius: 2px; }
+#raceinfo .f1res .code { position: absolute; left: 66px; width: 60px; font-size: 21px; font-weight: 700; letter-spacing: 0.04em; }
+#raceinfo .f1res .who { position: absolute; left: 138px; right: 150px; overflow: hidden; text-overflow: ellipsis; }
+#raceinfo .f1res .who .team { margin-left: 12px; font-size: 21px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
+#raceinfo .f1res .time { position: absolute; right: 0; font-size: 21px; color: rgba(255, 255, 255, 0.75); -webkit-font-feature-settings: 'tnum'; font-feature-settings: 'tnum'; }
+#raceinfo .f1sess { position: relative; height: 60px; line-height: 60px; font-size: 26px; white-space: nowrap; }
+#raceinfo .f1sess .l { position: absolute; left: 0; font-weight: 500; }
+#raceinfo .f1sess .t { position: absolute; right: 0; font-weight: 500; color: rgba(255, 255, 255, 0.7); -webkit-font-feature-settings: 'tnum'; font-feature-settings: 'tnum'; }
+
 /* MARK: - Screensaver: the picks' photos, slowly moving, and a clock */
 
 #saver { background: #000; opacity: 0; visibility: hidden; -webkit-transition: opacity 1.2s, visibility 0s 1.2s; transition: opacity 1.2s, visibility 0s 1.2s; }
 #saver.on { opacity: 1; visibility: visible; -webkit-transition-delay: 0s; transition-delay: 0s; }
 #saver .photo { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background-size: cover; background-position: center; opacity: 0; -webkit-transition: opacity 2.4s, -webkit-transform 24s linear; transition: opacity 2.4s, transform 24s linear; }
 #saver .photo.on { opacity: 1; }
+#saver .photo.whole { background-size: contain; background-repeat: no-repeat; }
 #saver .shade { position: absolute; left: 0; right: 0; bottom: 0; height: 520px; background: -webkit-linear-gradient(top, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.55)); background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.55)); }
 #saver .clock {
   position: absolute;
@@ -726,3 +857,275 @@ body.rtl { font-family: 'Inter', 'Noto Sans Arabic', 'SamsungOne', 'Segoe UI', T
 .rtl #ambient .clock { left: auto; right: 96px; }
 .rtl #ambient .date { left: auto; right: 108px; }
 .rtl #ambient .side { right: auto; left: 108px; text-align: left; }
+
+/* MARK: - Layout, focus and background (Home Settings): Dock or List, Glass or Type, Photo/Light/Dark. */
+
+/* List: the shelf's apps as rows on the left, the time on the right; the picks and their heading are gone. */
+.layout-list #title, .layout-list #tabs, .layout-list #cards, .layout-list #quotes, .layout-list #platter { display: none; }
+.layout-list .tile {
+  border-radius: 26px;
+  color: #1D1D1F;
+  background: none;
+  box-shadow: none;
+  -webkit-transition: -webkit-transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1), background 0.18s, opacity 0.18s, box-shadow 0.18s;
+  transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1), background 0.18s, opacity 0.18s, box-shadow 0.18s;
+}
+.layout-list .tile::before, .layout-list .tile::after { display: none; }
+.night.layout-list .tile { color: #F5F5F7; box-shadow: none; }
+/* the app's logo on its color at the row's left, its name beside it */
+.layout-list .tile .appicon {
+  position: absolute;
+  left: 14px;
+  top: 16px;
+  width: 72px;
+  height: 72px;
+  border-radius: 18px;
+  overflow: hidden;
+}
+/* an app whose icon can't be read shows its name, small, on the color */
+.layout-list .tile .appicon .word { left: 4px; right: 4px; height: 16px; line-height: 16px; margin-top: -8px; font-size: 13px; }
+.layout-list .tile .name {
+  position: absolute;
+  left: 110px;
+  right: 28px;
+  top: 0;
+  height: 104px;
+  line-height: 104px;
+  font-size: 40px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* List + Glass: the focused row sits on a lit plate, as the shelf's tiles do. */
+.focus-glass.layout-list .tile.focus {
+  background: -webkit-linear-gradient(top, rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.54));
+  background: linear-gradient(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.54));
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.12), inset 0 0 0 1.5px rgba(255, 255, 255, 0.85);
+}
+.night.focus-glass.layout-list .tile.focus {
+  background: -webkit-linear-gradient(top, rgba(58, 58, 62, 0.74), rgba(30, 30, 34, 0.62));
+  background: linear-gradient(rgba(58, 58, 62, 0.74), rgba(30, 30, 34, 0.62));
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42), inset 0 0 0 1.5px rgba(255, 255, 255, 0.14);
+}
+/* List + Type: no plate at all; the focused row slides right, the others fade. */
+.layout-list .tile.focus { -webkit-transform: none; transform: none; }
+.focus-type.layout-list #tiles.on .tile { opacity: 0.55; }
+.focus-type.layout-list #tiles.on .tile.focus { opacity: 1; -webkit-transform: translateX(12px); transform: translateX(12px); }
+
+/* The clock takes the top right in the List layout. */
+.layout-list #clock { left: auto; right: 96px; top: 196px; font-size: 112px; text-align: right; }
+.layout-list #clock .date { font-size: 34px; margin-top: 14px; }
+
+/* Dock + Type: no lit plate and no rim; the focused tile grows further and the others fade. */
+.focus-type #platter.on::before { opacity: 0; }
+.focus-type #tiles.on .tile { opacity: 0.55; }
+.focus-type #tiles.on .tile.focus { opacity: 1; -webkit-transform: scale(1.32); transform: scale(1.32); }
+.focus-type #tiles.on .tile::before { display: none; }
+
+/* Background Light and Dark: no photograph behind (the photo is the first pick's), a plain surface instead. */
+.bg-light #sky canvas, .bg-dark #sky canvas { display: none; }
+
+/* MARK: - Wallpaper: CleanFrame's fifteen photos behind the home screen (Home Settings, Wallpaper). */
+
+#wall {
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: 0;
+  pointer-events: none;
+  -webkit-transition: opacity 0.6s;
+  transition: opacity 0.6s;
+}
+/* A wash over the photo so the text and the glass keep their contrast; dark when the ink is light. */
+#wall .veil {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+/* Two washes cross-faded by opacity: a background-color fade repaints the whole photo on every frame of the drawer. */
+#wall .veil::before, #wall .veil::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  -webkit-transition: opacity 0.6s;
+  transition: opacity 0.6s;
+}
+#wall .veil::before { background: rgba(245, 245, 247, 0.34); }
+#wall .veil::after { background: rgba(11, 11, 13, 0.58); opacity: 0; }
+.night #wall .veil::before { background: rgba(11, 11, 13, 0.5); }
+.drawer-open #wall .veil::before { opacity: 0; }
+.drawer-open #wall .veil::after { opacity: 1; }
+.photo-wall #wall { opacity: 1; }
+/* The pick's blurred still is not needed behind a wallpaper. */
+.photo-wall #sky canvas { display: none; }
+
+/* MARK: - Apps, Home controls, Material and Clock font: the rest of CleanFrame's look settings. */
+
+/* Apps, icons and text (Dock): the logo above, the app's name on the tile below it. */
+.apps-both .tile img, .apps-both .tile img.logo {
+  top: 42%;
+  height: 40%;
+  max-height: none;
+}
+.apps-both .tile .word { display: none; }
+.apps-both .tile .app-label {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: 9px;
+  height: 28px;
+  line-height: 28px;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-align: center;
+  color: #FFF;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Apps, text (Dock): no logo, the name alone, centered on the brand's color. */
+.apps-text .tile img, .apps-text .tile .word { display: none; }
+.apps-text .tile .app-label {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  top: 50%;
+  margin-top: -22px;
+  height: 44px;
+  line-height: 44px;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-align: center;
+  color: #FFF;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Apps in the List layout: text drops the icon and starts at the row's edge; icons keeps the name in a pill that follows
+   the focus, so a row is just the logo until it is picked (CleanFrame's appFocusName). */
+.apps-text.layout-list .tile .appicon { display: none; }
+.apps-text.layout-list .tile .name { left: 44px; }
+.layout-list .tile .name {
+  -webkit-transition: opacity 0.18s;
+  transition: opacity 0.18s;
+}
+.apps-icons.layout-list .tile .name { opacity: 0; }
+.apps-icons.layout-list .tile.focus .name {
+  right: auto;
+  top: 24px;
+  height: 56px;
+  line-height: 56px;
+  max-width: 900px;
+  padding: 0 28px;
+  border-radius: 28px;
+  font-size: 30px;
+  opacity: 1;
+  color: #1D1D1F;
+  background: -webkit-linear-gradient(top, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.74));
+  background: linear-gradient(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.74));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.8);
+}
+/* Icons only: the name's pill is the selection, so the row has no plate of its own (!important beats the Glass and Material plates). */
+.apps-icons.layout-list .tile.focus { background: none !important; box-shadow: none !important; }
+.night.apps-icons.layout-list .tile.focus .name {
+  color: #F5F5F7;
+  background: -webkit-linear-gradient(top, rgba(58, 58, 62, 0.9), rgba(34, 34, 38, 0.8));
+  background: linear-gradient(rgba(58, 58, 62, 0.9), rgba(34, 34, 38, 0.8));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+/* Home controls, icons and text: the round buttons keep their name under them, always. */
+.controls-both .round .tip {
+  top: 82px;
+  width: 168px;
+  margin-left: -84px;
+  font-size: 19px;
+  opacity: 1;
+}
+.controls-both .round.last .tip { left: auto; right: -20px; margin-left: 0; }
+
+/* Home controls, text: no circles, the three names as pills (placed by placeButtons() in home.js). */
+.controls-text .round {
+  top: 76px;
+  width: auto;
+  height: 54px;
+  border-radius: 27px;
+  padding: 0 24px;
+}
+.controls-text .round .sym { display: none; }
+.controls-text .round .tip,
+.controls-text .round.last .tip {
+  position: static;
+  width: auto;
+  margin: 0;
+  left: auto;
+  right: auto;
+  top: auto;
+  text-align: center;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 54px;
+  white-space: nowrap;
+  opacity: 1;
+}
+.controls-text .round.focus { -webkit-transform: scale(1.05); transform: scale(1.05); }
+
+/* Material: the focused app's plate, when a wallpaper is behind and the focus is Glass. Soft is the default above; these
+   are the two other finishes (no blur on old TVs: a film of white, or a clear tint). */
+.mat-frost #platter {
+  background: -webkit-linear-gradient(top, rgba(255, 255, 255, 0.84), rgba(255, 255, 255, 0.68));
+  background: linear-gradient(rgba(255, 255, 255, 0.84), rgba(255, 255, 255, 0.68));
+}
+.mat-frost.night #platter {
+  background: -webkit-linear-gradient(top, rgba(54, 54, 58, 0.86), rgba(26, 26, 30, 0.74));
+  background: linear-gradient(rgba(54, 54, 58, 0.86), rgba(26, 26, 30, 0.74));
+}
+.mat-tint #platter {
+  background: -webkit-linear-gradient(top, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.18));
+  background: linear-gradient(rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.18));
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.18), inset 0 1.5px 0 rgba(255, 255, 255, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+.mat-tint.night #platter {
+  background: -webkit-linear-gradient(top, rgba(20, 20, 24, 0.56), rgba(12, 12, 16, 0.4));
+  background: linear-gradient(rgba(20, 20, 24, 0.56), rgba(12, 12, 16, 0.4));
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4), inset 0 1.5px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.mat-frost.focus-glass.layout-list .tile.focus { background: -webkit-linear-gradient(top, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.8)); background: linear-gradient(rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.8)); }
+.mat-tint.focus-glass.layout-list .tile.focus { background: -webkit-linear-gradient(top, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.2)); background: linear-gradient(rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.2)); }
+.night.mat-frost.focus-glass.layout-list .tile.focus { background: -webkit-linear-gradient(top, rgba(64, 64, 68, 0.86), rgba(38, 38, 42, 0.8)); background: linear-gradient(rgba(64, 64, 68, 0.86), rgba(38, 38, 42, 0.8)); }
+.night.mat-tint.focus-glass.layout-list .tile.focus { background: -webkit-linear-gradient(top, rgba(22, 22, 26, 0.6), rgba(14, 14, 18, 0.44)); background: linear-gradient(rgba(22, 22, 26, 0.6), rgba(14, 14, 18, 0.44)); }
+
+/* Font (Home Settings): the clock, the apps' names and the buttons, and the screensaver's clock, in Manrope, Geist or Newsreader
+   (a serif); Settings and the sheets stay Inter. Only the clock changes its weight and spacing. */
+.clock-manrope #clock, .clock-manrope #saver .clock .time, .clock-manrope #ambient .clock, .clock-manrope .tile, .clock-manrope .round {
+  font-family: 'Manrope', 'Inter', 'Helvetica Neue', Arial, sans-serif;
+}
+.clock-geist #clock, .clock-geist #saver .clock .time, .clock-geist #ambient .clock, .clock-geist .tile, .clock-geist .round {
+  font-family: 'Geist', 'Inter', 'Helvetica Neue', Arial, sans-serif;
+}
+.clock-newsreader #clock, .clock-newsreader #saver .clock .time, .clock-newsreader #ambient .clock, .clock-newsreader .tile, .clock-newsreader .round {
+  font-family: 'Newsreader', Georgia, 'Times New Roman', serif;
+}
+.clock-manrope #clock, .clock-manrope #saver .clock .time, .clock-manrope #ambient .clock { font-weight: 600; letter-spacing: -0.03em; }
+.clock-geist #clock, .clock-geist #saver .clock .time, .clock-geist #ambient .clock { font-weight: 500; letter-spacing: -0.03em; }
+.clock-newsreader #clock, .clock-newsreader #saver .clock .time, .clock-newsreader #ambient .clock { font-weight: 400; letter-spacing: -0.01em; }
+
+/* List: the rows fade out where the list goes on above or below. */
+#tilesview { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.layout-list #tilesview.fade-top { -webkit-mask-image: -webkit-linear-gradient(top, transparent 120px, #000 190px); }
+.layout-list #tilesview.fade-bottom { -webkit-mask-image: -webkit-linear-gradient(top, #000 760px, transparent 850px); }
+.layout-list #tilesview.fade-top.fade-bottom { -webkit-mask-image: -webkit-linear-gradient(top, transparent 120px, #000 190px, #000 760px, transparent 850px); }
+
+/* Reduced motion: no animated movement or scaling, only the fades. */
+@media (prefers-reduced-motion: reduce) {
+  * { -webkit-transition-property: opacity, background-color !important; transition-property: opacity, background-color !important; }
+}

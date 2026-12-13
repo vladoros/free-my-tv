@@ -78,6 +78,14 @@ var Prefs = (function () {
     weather: function () { return pick('weather', true); },
     /** OK on the screensaver opens the title it shows, in its app; any other key only closes it (off by default). */
     saverWatch: function () { return pick('saverWatch', false) === true; },
+    /** Wi-Fi or Ethernet beside the title (off by default). */
+    statusIcons: function () { return pick('statusIcons', false) === true; },
+    /** Your Immich server's API key: typed on the TV and kept here, never in the package. */
+    immichKey: function () { return String(pick('immichKey', '')).trim(); },
+    /** With an Immich server: 'default' (the picks' photos), 'immich' (all of it) or 'album' (photoAlbum, photoAlbumName). */
+    photoSource: function () { var v = pick('photoSource', 'immich'); return v === 'default' || v === 'album' ? v : 'immich'; },
+    photoAlbum: function () { return String(pick('photoAlbum', '')); },
+    photoAlbumName: function () { return String(pick('photoAlbumName', '')); },
     /** The time at the end of the top buttons' row while the picks show (Home Settings > Small clock, off by default). */
     cornerClock: function () { return pick('cornerClock', false) === true; },
     /** What the screensaver shows: 'photos' (the picks' photos, as it always has) or 'clock' (a clock and the weather). */
@@ -87,6 +95,50 @@ var Prefs = (function () {
     /** The weather card's forecast: 'hours' (the next 6 hours) or 'days' (the next 5 days). */
     forecast: function () { return pick('forecast', 'hours') === 'days' ? 'days' : 'hours'; },
     quotes: function () { return pick('quotes', CONFIG.showCrypto !== false); },
+    /** The Explore/Movies/Shows picks and their photos. Off leaves the home screen with the shelf and the panels only. */
+    picks: function () { return pick('picks', true); },
+    /** 'dock': the picks above the shelf of apps. 'list': the apps as a vertical list, the time on the right. */
+    layout: function () { return pick('layout', 'dock') === 'list' ? 'list' : 'dock'; },
+    /** 'glass': the focused app sits on a lit plate. 'type': it grows and the others fade, with no plate. */
+    focus: function () { return pick('focus', 'glass') === 'type' ? 'type' : 'glass'; },
+    /** 'photo': the first pick's photo behind the home screen. 'light'/'dark': a plain surface. */
+    background: function () {
+      var b = pick('background', 'photo');
+      return b === 'light' || b === 'dark' ? b : 'photo';
+    },
+    /** The wallpaper behind the home screen (the Photo background): one of window.WALLPAPERS' ids. */
+    wallpaper: function () {
+      var id = pick('wallpaper', ''), list = window.WALLPAPERS || [];
+      for (var i = 0; i < list.length; i++) if (list[i].id === id) return id;
+      return list.length ? list[0].id : '';
+    },
+    /** When the wallpaper last changed, for the rotation below: ms since 1970, or 0 before it was ever set. */
+    wallpaperAt: function () { return pick('wallpaperAt', 0); },
+    /** 'off': the wallpaper stays. 'open': the next one each time Home opens. The others: the next one every so often. */
+    rotation: function () {
+      var r = pick('rotation', 'off');
+      return r === 'open' || r === 'five' || r === 'quarter' || r === 'hourly' || r === 'daily' ? r : 'off';
+    },
+    /** What the shelf's apps show: 'icons', 'both' (icon and name) or 'text' (the name only). */
+    apps: function () {
+      var a = pick('apps', 'icons');
+      return a === 'both' || a === 'text' ? a : 'icons';
+    },
+    /** What the round Live TV/HDMI/Settings buttons show: 'icons', 'both' or 'text'. */
+    controls: function () {
+      var c = pick('controls', 'icons');
+      return c === 'both' || c === 'text' ? c : 'icons';
+    },
+    /** The finish of the focused plate over a wallpaper: 'soft', 'frost' or 'tint' (clear). */
+    material: function () {
+      var m = pick('material', 'soft');
+      return m === 'frost' || m === 'tint' ? m : 'soft';
+    },
+    /** The home screen's typeface (the clock, app names and buttons): 'inter', 'manrope', 'geist' or 'newsreader' (a serif). */
+    clockFont: function () {
+      var f = pick('clockFont', 'inter');
+      return f === 'manrope' || f === 'geist' || f === 'newsreader' ? f : 'inter';
+    },
     coin: function (i) { var c = pick('coins', null); return c ? c[i] !== false : true; },
     /** Picks per tab: 3 (as it was) up to 6. */
     cards: function () { var n = pick('cards', 3); return n < 3 ? 3 : n > 6 ? 6 : n; },
@@ -129,12 +181,18 @@ var Prefs = (function () {
     rpdbKeyOnTV: function () { return v.rpdbKey !== undefined; },
     setCity: function (name, lat, lon) { v.city = name; v.latitude = lat; v.longitude = lon; save(); this.version++; },
     /** Streaming services (keys like "netflix") whose titles are left out of the picks: hide_services until switched on the TV. */
-    serviceOff: function (key) { return pick('servicesOff', CONFIG.hideServices || []).indexOf(key) >= 0; },
-    setServiceOff: function (key, off) {
-      var list = pick('servicesOff', CONFIG.hideServices || []).filter(function (k) { return k !== key; });
-      if (off) list.push(key);
-      this.set('servicesOff', list);
+    serviceOff: function (key) {
+      if (this.byName(key)) return pick('servicesOn', []).indexOf(key) < 0;
+      return pick('servicesOff', CONFIG.hideServices || []).indexOf(key) >= 0;
     },
+    setServiceOff: function (key, off) {
+      var name = this.byName(key) ? 'servicesOn' : 'servicesOff';
+      var list = pick(name, name === 'servicesOff' ? CONFIG.hideServices || [] : []).filter(function (k) { return k !== key; });
+      if (this.byName(key) ? !off : off) list.push(key);
+      this.set(name, list);
+    },
+    /** A service found by its app's name is keyed 'app:<id>', and is off until switched on. */
+    byName: function (key) { return String(key).indexOf('app:') === 0; },
     openPicks: function () { return pick('openPicks', CONFIG.openPicksIn === 'nuvio' ? 'nuvio' : 'apps'); },
     /** The input the first top button opens, picked on the TV (Home Settings > Live TV button): 'live' (Live TV),
      * 'hdmi1'..'hdmi4' or, on Samsung, 'tvplus' (Samsung TV Plus). */
@@ -195,6 +253,24 @@ var Data = (function () {
     x.ontimeout = x.onerror = function () { if (!over) { over = true; done(new Error('no connection')); } };
     x.send();
   }
+
+  /** Any request: done(status, text), with status 0 when there was no answer. */
+  function send(method, url, headers, body, done) {
+    var x = new XMLHttpRequest();
+    var over = false;
+    x.open(method, url, true);
+    x.timeout = 20000;
+    for (var h in headers) if (headers.hasOwnProperty(h)) x.setRequestHeader(h, headers[h]);
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4 || over) return;
+      over = true;
+      done(x.status, x.responseText);
+    };
+    x.ontimeout = x.onerror = function () { if (!over) { over = true; done(0, ''); } };
+    x.send(body === null ? null : JSON.stringify(body));
+  }
+
+  function parse(text) { try { return JSON.parse(text); } catch (e) { return null; } }
 
   /**
    * Open-Meteo, over plain http where https fails: its certificate chains to Let's Encrypt's ISRG root, which 2015 and
@@ -474,6 +550,154 @@ var Data = (function () {
     })(0);
   }
 
+  // MARK: - Formula 1
+
+  // The season's schedule, then the top three of each race from Jolpica (Ergast's successor): no key, and it allows
+  // any page to read it, so the TV's own file:// home screen can.
+  var F1 = 'https://api.jolpi.ca/ergast/f1/current';
+  var F1_STALE = 6 * 3600000;   // a race weekend changes it; six hours keeps the row current without asking often
+  // The teams' colours, for the bar beside each driver (2026's; a new team reads grey until it's added).
+  var TEAMS = {mercedes: '#27F4D2', ferrari: '#E8002D', red_bull: '#3671C6', mclaren: '#FF8000',
+    aston_martin: '#229971', alpine: '#FF87BC', williams: '#64C4FF', rb: '#6692FF', racing_bulls: '#6692FF',
+    sauber: '#52E252', audi: '#F50537', haas: '#B6BABD', cadillac: '#C6A664'};
+  var races = null, racesAt = 0, racesVersion = 0, fetchingRaces = false, racesRetryAt = 0;
+
+  (function () {
+    var c = stored('races');
+    // Only a season with the weekend's sessions (an older cache is fetched again at once).
+    if (c && c.list && c.list.length && c.list[0].sessions) { races = c.list; racesAt = c.at || 0; racesVersion = 1; }
+  })();
+
+  /** The weekend's sessions, in the order the schedule lists them; `Race` is the race itself. */
+  var SESSIONS = [['FirstPractice', 'fp1'], ['SecondPractice', 'fp2'], ['ThirdPractice', 'fp3'],
+    ['SprintQualifying', 'sq'], ['SprintShootout', 'sq'], ['Sprint', 'sprint'], ['Qualifying', 'q']];
+
+  /** A session's time in ms: its date and UTC time, or noon local when the time isn't known (or it's 0). */
+  function sessionTime(s) {
+    var d = /^(\d+)-(\d+)-(\d+)/.exec((s && s.date) || '');
+    if (!d) return 0;
+    var t = /^(\d+):(\d+)/.exec((s && s.time) || '');
+    return t ? Date.UTC(+d[1], d[2] - 1, +d[3], +t[1], +t[2]) : new Date(+d[1], d[2] - 1, +d[3], 12).getTime();
+  }
+
+  /** The season from the schedule: [{round, season, name, date, at, city, country, podium: [], sessions: []}]. */
+  function parseSchedule(body) {
+    var list = body && body.MRData && body.MRData.RaceTable && body.MRData.RaceTable.Races, out = [];
+    for (var i = 0; list && i < list.length; i++) {
+      var r = list[i], loc = (r.Circuit && r.Circuit.Location) || {}, d = /^(\d+)-(\d+)-(\d+)$/.exec(r.date || '');
+      // The sessions as the weekend has them: practice, a sprint's own qualifying, the sprint, qualifying.
+      var sessions = [];
+      for (var s = 0; s < SESSIONS.length; s++) {
+        if (r[SESSIONS[s][0]]) sessions.push({k: SESSIONS[s][1], at: sessionTime(r[SESSIONS[s][0]])});
+      }
+      sessions.push({k: 'race', at: sessionTime(r)});
+      sessions.sort(function (a, b) { return (a.at || 1e15) - (b.at || 1e15); });
+      out.push({
+        round: parseInt(r.round, 10),
+        season: r.season || '',
+        name: r.raceName || '',
+        // The race's own date, at noon, so a clock change at the circuit can't move it to another day.
+        date: d ? new Date(+d[1], d[2] - 1, +d[3], 12).getTime() : 0,
+        at: sessionTime(r),
+        city: loc.locality || '', country: loc.country || '', podium: [], sessions: sessions
+      });
+    }
+    return out;
+  }
+
+  /** One place of each race (a results/1, /2 or /3 page), into the season already parsed. */
+  function parsePodium(body, list) {
+    var found = body && body.MRData && body.MRData.RaceTable && body.MRData.RaceTable.Races;
+    for (var i = 0; found && i < found.length; i++) {
+      var r = found[i], x = r.Results && r.Results[0], place = parseInt(r.round, 10), race = null;
+      if (!x) continue;
+      for (var j = 0; j < list.length; j++) if (list[j].round === place) race = list[j];
+      var p = parseInt(x.position, 10);
+      if (!race || !(p >= 1 && p <= 3)) continue;
+      var dr = x.Driver || {}, name = dr.familyName || dr.driverId || '';
+      race.podium[p - 1] = {
+        p: p,
+        code: dr.code || name.substring(0, 3).toUpperCase(),
+        name: name,
+        team: (x.Constructor && x.Constructor.constructorId) || '',
+        teamName: (x.Constructor && x.Constructor.name) || ''
+      };
+    }
+  }
+
+  /** A race's classification, in order: [{p, code, name, full, teamId, teamName, time}]. */
+  function parseResults(body) {
+    var found = body && body.MRData && body.MRData.RaceTable && body.MRData.RaceTable.Races;
+    var list = found && found[0] && found[0].Results, out = [];
+    for (var i = 0; list && i < list.length; i++) {
+      var x = list[i], dr = x.Driver || {}, team = x.Constructor || {}, name = dr.familyName || dr.driverId || '';
+      if (!dr.driverId) continue;
+      out.push({
+        p: parseInt(x.position, 10) || 0,
+        code: dr.code || name.substring(0, 3).toUpperCase(),
+        name: name,
+        full: ((dr.givenName || '') + ' ' + (dr.familyName || '')).replace(/^\s+|\s+$/g, ''),
+        teamId: team.constructorId || '',
+        teamName: team.name || '',
+        // The winner's race time, a gap for the rest, or why they stopped (a lap down, retired).
+        time: (x.Time && x.Time.time) || x.status || ''
+      });
+    }
+    return out;
+  }
+
+  // A finished race never changes, so its classification is kept for good: a window opened again is instant.
+  var raceWaiting = {}, raceTried = {};
+
+  /** A race's full classification, already fetched once: raceResults(race, done), or done([]) if it isn't there. */
+  function raceResults(race, done) {
+    var key = 'race.' + race.season + '.' + race.round, c = stored(key);
+    if (c && c.list && c.list.length) { done(c.list); return; }
+    // A failed fetch is tried again a minute later, not on every key press.
+    if (raceTried[key] && Date.now() - raceTried[key] < 60000) { done([]); return; }
+    if (raceWaiting[key]) { raceWaiting[key].push(done); return; }
+    raceWaiting[key] = [done];
+    function finish(list) {
+      var fns = raceWaiting[key] || [];
+      delete raceWaiting[key];
+      if (list && list.length) store(key, {list: list});
+      for (var i = 0; i < fns.length; i++) fns[i](list || []);
+    }
+    get(F1 + '/' + race.round + '/results.json?limit=100', {}, function (err, body) {
+      if (err) { raceTried[key] = Date.now(); finish(null); return; }
+      finish(parseResults(body));
+    });
+  }
+
+  function refreshRaces() {
+    var now = Date.now();
+    if (fetchingRaces || now < racesRetryAt) return;
+    if (races && now >= racesAt && now - racesAt < F1_STALE) return;
+    fetchingRaces = true;
+    get(F1 + '.json', {}, function (err, body) {
+      if (err) { fetchingRaces = false; racesRetryAt = Date.now() + 15 * 60000; return; }
+      var list = parseSchedule(body), page = 1, missed = 0;
+      (function next() {
+        if (page > 3) {
+          fetchingRaces = false;
+          races = list;
+          racesVersion++;
+          // A results page that failed: the season is shown, and asked for again in a quarter of an hour.
+          racesAt = missed ? 0 : Date.now();
+          if (missed) racesRetryAt = Date.now() + 15 * 60000;
+          store('races', {list: list, at: racesAt});
+          changed();
+          return;
+        }
+        get(F1 + '/results/' + page + '.json', {}, function (e, b) {
+          if (e) missed++; else parsePodium(b, list);
+          page++;
+          next();
+        });
+      })();
+    });
+  }
+
   // MARK: - Picks (TMDB)
 
   var KEY = Prefs.tmdbKey();
@@ -501,18 +725,45 @@ var Data = (function () {
 
   var installed = [];   // the TV's apps, from TV.apps()
 
+  /**
+   * Services SERVICES doesn't know, found by name: a TMDB service in REGION named like an app on the TV ("Oldflix"), as
+   * SERVICES rows [plain TMDB name, 'app:<id>', null, null, the app's name], from the last list. They start off in Picks from.
+   */
+  var byName = stored('byName') || [];
+
+  /** Not by name: Plex's TMDB entry is its free catalogue, not the person's library; YouTube would join on almost every TV. */
+  var NOT_BY_NAME = /^(plex|youtube)$/;
+
+  /** "Oldflix" and "OLDFLIX", "Claro video" and "Claro Vídeo": compared without case, accents or punctuation. */
+  function plain(name) {
+    var n = String(name || '');
+    if (n.normalize) n = n.normalize('NFKD');   // not on Tizen 2
+    return n.toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/\+/g, ' plus')
+        .replace(/[\u0000-\u002f\u003a-\u0040\u005b-\u0060\u007b-\u00bf]+/g, ' ').replace(/^ +| +$/g, '');
+  }
+
+  function knownApp(app) {
+    for (var s = 0; s < SERVICES.length; s++) if (SERVICES[s][2].test(app.id) || SERVICES[s][3].test(app.title)) return true;
+    return false;
+  }
+
   /** A service whose app is on the TV and that the person hasn't switched off in Home Settings (Picks from). */
   function usable(key) { return !!appFor(key) && !Prefs.serviceOff(key); }
 
   /** The streaming services whose app is on this TV, as {key, name}, for Home Settings. */
   function services() {
     var out = [];
-    for (var s = 0; s < SERVICES.length; s++) if (appFor(SERVICES[s][1])) out.push({key: SERVICES[s][1], name: SERVICES[s][4]});
+    var rows = SERVICES.concat(byName);
+    for (var s = 0; s < rows.length; s++) if (appFor(rows[s][1])) out.push({key: rows[s][1], name: rows[s][4]});
     return out;
   }
 
   /** The installed app for a service key, or null. */
   function appFor(key) {
+    if (Prefs.byName(key)) {
+      for (var b = 0; b < installed.length; b++) if ('app:' + installed[b].id === key) return installed[b];
+      return null;
+    }
     for (var s = 0; s < SERVICES.length; s++) {
       if (SERVICES[s][1] !== key) continue;
       for (var i = 0; i < installed.length; i++) {
@@ -523,7 +774,7 @@ var Data = (function () {
   }
 
   /** "… Amazon Channel" is sold inside another app; Apple TV is only the streaming service (350; 2 is the store). */
-  function service(providerName, providerId) {
+  function builtin(providerName, providerId) {
     var n = (providerName || '').toLowerCase();
     if (n.indexOf(' channel') >= 0) return null;
     for (var i = 0; i < SERVICES.length; i++) {
@@ -533,6 +784,47 @@ var Data = (function () {
     }
     return null;
   }
+
+  /** The service for a TMDB provider: one SERVICES knows, else one found by name in the last list. */
+  function service(providerName, providerId) {
+    var s = builtin(providerName, providerId);
+    if (s || (providerName || '').toLowerCase().indexOf(' channel') >= 0) return s;
+    for (var i = 0; i < byName.length; i++) if (byName[i][0] === plain(providerName)) return byName[i];
+    return null;
+  }
+
+  var titlesKnown = {}, titlesAt = 0;   // hasTitles' answers for a day, by provider: a TV without the known services lists again often
+
+  /**
+   * Whether a title's own list has the service by subscription. /discover alone can't say: it matches the service and
+   * the type separately, so a store that only rents a title also comes back when someone else streams it.
+   */
+  function hasTitles(provider, done) {
+    var now = Date.now();
+    if (now - titlesAt > 864e5 || now < titlesAt) { titlesKnown = {}; titlesAt = now; }
+    if (titlesKnown[provider] !== undefined) { done(titlesKnown[provider]); return; }
+    var found = false, failed = false;
+    each(['movie', 'tv'], function (kind, next) {
+      if (found || failed) { next(); return; }
+      tmdb('/discover/' + kind + '?language=' + lang() + '&watch_region=' + REGION + '&with_watch_monetization_types=flatrate'
+          + '&include_adult=false&sort_by=popularity.desc&with_watch_providers=' + provider, function (err, r) {
+        if (err || !r || !r.results) { failed = true; next(); return; }
+        each(r.results.slice(0, 5), function (t, n) {
+          if (found || failed) { n(); return; }
+          tmdb('/' + kind + '/' + t.id + '/watch/providers?language=' + lang(), function (e, w) {
+            var here = !e && w && w.results && w.results[REGION], flat = here && here.flatrate;
+            if (e) failed = true;
+            for (var j = 0; flat && j < flat.length; j++) if (flat[j].provider_id === provider) found = true;
+            n();
+          });
+        }, next);
+      });
+    }, function () {
+      if (found || !failed) titlesKnown[provider] = found;   // an error isn't kept: the next list asks again
+      done(found);
+    });
+  }
+
 
   // MARK: - Kids picks (kids_picks): rated L or 10 in Brazil, no horror (27), thriller (53) or crime (80)
 
@@ -740,6 +1032,8 @@ var Data = (function () {
     var s = KEY.length + ':' + KEY.slice(-6) + ':' + REGION + (Prefs.hideAnimation() ? ':no-animation' : '') + (KIDS ? ':kids' : '')
         + (Trakt.stamp() ? ':' + Trakt.stamp() : '');
     for (var i = 0; i < SERVICES.length; i++) s += usable(SERVICES[i][1]) ? '1' : '0';
+    // Switched on, one found by name counts; off, finding it changes nothing, so nothing is fetched again.
+    for (var b = 0; b < byName.length; b++) if (usable(byName[b][1])) s += ':' + byName[b][1];
     return s;
   }
 
@@ -757,7 +1051,7 @@ var Data = (function () {
    */
   function now(kind) {
     var progress = [], liked = [], list = [], keyless = !KEY;
-    if (keyless && (KIDS || !Prefs.keylessPicks())) return list;
+    if (!Prefs.picks() || (keyless && (KIDS || !Prefs.keylessPicks()))) return list;
     for (var i = 0; i < picks.length; i++) {
       var p = picks[i];
       // The other source's list (a key typed or removed a moment ago) isn't shown while this one's is on its way.
@@ -972,12 +1266,38 @@ var Data = (function () {
   }
 
   function providerPicks(all, watched, ours, done) {
-    var ids = [];
-    for (var i = 0; i < all.length; i++) {
-      var s = service(all[i].provider_name, all[i].provider_id);
-      if (s && usable(s[1]) && ids.indexOf(all[i].provider_id) < 0) ids.push(all[i].provider_id);
+    var ids = [], found = [], candidates = [], apps = {}, listed = {};
+    // The TV's other apps by name: a service SERVICES doesn't know is theirs when the names are the same.
+    for (var a = 0; a < installed.length; a++) {
+      var label = plain(installed[a].title);
+      if (label && !NOT_BY_NAME.test(label) && !knownApp(installed[a])) apps[label] = installed[a];
     }
-    if (!ids.length) { done(new Error("none of the TV's streaming apps are on TMDB (or switched on in Picks from)")); return; }
+    for (var i = 0; i < all.length; i++) {
+      var r0 = all[i], s = builtin(r0.provider_name, r0.provider_id);
+      if (listed[r0.provider_id]) continue;   // in the movie list and the TV list
+      listed[r0.provider_id] = true;
+      if (s) { if (usable(s[1])) ids.push(r0.provider_id); }
+      else if (apps[plain(r0.provider_name)]) candidates.push({id: r0.provider_id, name: r0.provider_name, app: apps[plain(r0.provider_name)]});
+    }
+    each(candidates, function (c, next) {
+      // A name that only rents or buys waits until it has titles.
+      hasTitles(c.id, function (yes) {
+        if (yes) {
+          var row = [plain(c.name), 'app:' + c.app.id, null, null, c.app.title];
+          found.push(row);
+          if (!Prefs.serviceOff(row[1])) ids.push(c.id);   // one found just now starts off
+        }
+        next();
+      });
+    }, function () {
+      byName = found;
+      store('byName', found);
+      if (!ids.length) { done(new Error("none of the TV's streaming apps are on TMDB (or switched on in Picks from)")); return; }
+      fetchWith(ids, watched, ours, done);
+    });
+  }
+
+  function fetchWith(ids, watched, ours, done) {
     var common = '&language=' + lang() + '&watch_region=' + REGION + '&with_watch_monetization_types=flatrate&include_adult=false'
         + '&sort_by=popularity.desc&with_watch_providers=' + encodeURIComponent(ids.join('|'))
         + (Prefs.hideAnimation() || KIDS ? '&without_genres=' + (Prefs.hideAnimation() ? [ANIMATION] : []).concat(KIDS ? KIDS_OUT : []).join(',') : '');
@@ -1116,7 +1436,7 @@ var Data = (function () {
   var TRAKT_EVERY = 10 * 60000;
   function refreshRecs() {
     // kids_picks: TVmaze has no ratings to check, so without a TMDB key there are no picks (and TVmaze isn't asked).
-    if ((!KEY && (KIDS || !Prefs.keylessPicks())) || fetchingRecs || !installed.length) return;
+    if (!Prefs.picks() || (!KEY && (KIDS || !Prefs.keylessPicks())) || fetchingRecs || !installed.length) return;
     var t = Date.now(), p = hourPeriod(new Date()), st = sourceStamp();
     if (st === failedFor && failedAt && t - failedAt < 10 * 60000 && t >= failedAt) return;
     var stale = st !== stamp || p !== period || t - listAt > 6 * 3600000 || t < listAt || !picks.length || listLang !== I18N.lang;
@@ -1169,6 +1489,83 @@ var Data = (function () {
     return out;
   }
 
+  // MARK: - Immich: your own photos on the screensaver, from your server (immich_server), with the key typed on the TV
+
+  var IMMICH_EVERY = 6 * 3600000, IMMICH_COUNT = 40, IMMICH_MIN_SIDE = 1080;
+  var photoCache = stored('immich') || {};   // {ids, at, stamp}: the ids only, the key never leaves Prefs
+  var fetchingPhotos = false, photoFailedAt = 0, albums = [];
+
+  function immichServer() { return CONFIG.immichServer || ''; }
+  function immichOn() { return !!immichServer() && !!Prefs.immichKey(); }
+  function photoStamp() { return Prefs.immichKey().slice(-6) + ':' + Prefs.photoSource() + ':' + Prefs.photoAlbum(); }
+
+  /** A request to the server with the key; never followed to another host (XHR would send the key along). */
+  function immich(method, path, key, body, done) {
+    send(method, immichServer() + path, {'x-api-key': key, Accept: 'application/json', 'Content-Type': 'application/json'}, body, done);
+  }
+
+  /** Whether the server takes this key (and the albums, to pick from): done(error), with error.rejected when it said no. */
+  function checkImmichKey(key, done) {
+    immich('GET', '/api/albums', key, null, function (status, text) {
+      var list = status === 200 ? parse(text) : null;
+      if (!list) {
+        var err = new Error(status ? 'HTTP ' + status : 'no connection');
+        err.rejected = status === 401 || status === 403;
+        done(err);
+        return;
+      }
+      readAlbums(list);
+      done(null);
+    });
+  }
+
+  function readAlbums(list) {
+    albums = [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].assetCount > 0) albums.push({id: String(list[i].id), name: String(list[i].albumName || '')});
+    }
+    albums.sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
+  }
+
+  function loadAlbums() {
+    if (!immichOn() || albums.length) return;
+    checkImmichKey(Prefs.immichKey(), function (err) { if (!err) changed(); });
+  }
+
+  /** A random choice of the server's photos every 6 hours (or of one album), the large ones only. */
+  function refreshPhotos() {
+    if (!immichOn() || Prefs.photoSource() === 'default' || fetchingPhotos) return;
+    var t = Date.now(), st = photoStamp();
+    var fresh = photoCache.stamp === st && photoCache.ids && photoCache.ids.length && t >= photoCache.at && t - photoCache.at < IMMICH_EVERY;
+    if (fresh || (photoFailedAt && t >= photoFailedAt && t - photoFailedAt < 30 * 60000 && photoCache.stamp === st)) return;
+    var query = {size: IMMICH_COUNT * 2, type: 'IMAGE', withExif: true};
+    if (Prefs.photoSource() === 'album' && Prefs.photoAlbum()) query.albumIds = [Prefs.photoAlbum()];
+    fetchingPhotos = true;
+    immich('POST', '/api/search/random', Prefs.immichKey(), query, function (status, text) {
+      fetchingPhotos = false;
+      var found = status === 200 ? parse(text) : null, ids = [];
+      for (var i = 0; found && i < found.length && ids.length < IMMICH_COUNT; i++) {
+        var a = found[i], exif = a.exifInfo, w = exif && exif.exifImageWidth, h = exif && exif.exifImageHeight;
+        if (a.type !== 'IMAGE' || !/^[0-9a-fA-F-]{8,64}$/.test(a.id)) continue;
+        if (w > 0 && h > 0 && Math.min(w, h) < IMMICH_MIN_SIDE) continue;
+        ids.push(a.id);
+      }
+      if (!ids.length) { photoFailedAt = Date.now(); return; }   // the photos from before stay
+      photoFailedAt = 0;
+      photoCache = {ids: ids, at: Date.now(), stamp: st};
+      store('immich', photoCache);
+      changed();
+    });
+  }
+
+  /** The screensaver's photos from Immich ([{src}]), or none (not set up, or the picks' photos picked). */
+  function immichPhotos() {
+    if (!immichOn() || Prefs.photoSource() === 'default' || photoCache.stamp !== photoStamp() || !photoCache.ids) return [];
+    var out = [], base = immichServer() + '/api/assets/', tail = '/thumbnail?size=preview&apiKey=' + encodeURIComponent(Prefs.immichKey());
+    for (var i = 0; i < photoCache.ids.length; i++) out.push({src: base + photoCache.ids[i] + tail, title: ''});
+    return out;
+  }
+
   // MARK: - Formatting
 
   function fmt(v, digits) {
@@ -1190,7 +1587,7 @@ var Data = (function () {
     titleLink: titleLink,
     usable: usable,
     services: services,
-    refresh: function () { refreshWeather(); refreshAir(); refreshPrices(); refreshRecs(); },
+    refresh: function () { refreshWeather(); refreshAir(); refreshPrices(); refreshRaces(); refreshRecs(); refreshPhotos(); },
     /** Signed in or out of Trakt (or a code to show): the picks come again with it, or without. */
     traktChanged: function () { refreshRecs(); changed(); },
     settingsChanged: function () { pricesAt = 0; refreshPrices(); changed(); },
@@ -1205,6 +1602,18 @@ var Data = (function () {
     changes: changes,
     get pricesAt() { return pricesAt; },
     activeCoins: activeCoins,
+    /** The Formula 1 season: [{round, season, name, date, at, city, country, podium: [{p, code, name, team, teamName}], sessions: [{k, at}]}], or null. */
+    get races() { return races; },
+    /** Bumped each time a new season arrives, so the row is drawn again. */
+    get racesVersion() { return racesVersion; },
+    raceResults: raceResults,
+    teamColor: function (id) { return TEAMS[id] || '#8E8E93'; },
+    immichServer: immichServer,
+    immichKey: checkImmichKey,
+    /** A key typed (or removed): the albums and the photos come again with it. */
+    immichChanged: function () { albums = []; photoFailedAt = 0; loadAlbums(); refreshPhotos(); changed(); },
+    immichAlbums: function () { loadAlbums(); return albums; },
+    immichPhotos: immichPhotos,
     dollarRow: dollarRow,
     hasKey: function () { return !!KEY; },
     /** kids_picks: only titles TMDB rates for children, so no TVmaze picks (they have no rating). */

@@ -425,14 +425,18 @@
 
   // MARK: - Focus
 
-  var Z = {TOP: 'top', CARDS: 'cards', SHELF: 'shelf', DRAWER: 'drawer', APPS: 'apps', SETTINGS: 'settings', EDIT: 'edit', LANG: 'lang', CITY: 'city', KEY: 'key', ABOUT: 'about'};
-  var st = {zone: Z.SHELF, top: 0, tab: 0, card: 0, shelf: 0, drawer: 0, grid: 0, row: 0, edit: 0, lang: 0, city: 0, key: 0};
+  var Z = {TOP: 'top', CARDS: 'cards', SHELF: 'shelf', RACES: 'races', RACEINFO: 'raceinfo', DRAWER: 'drawer', APPS: 'apps', SETTINGS: 'settings', EDIT: 'edit', LANG: 'lang', CITY: 'city', KEY: 'key', ABOUT: 'about', LEAVE: 'leave', WALL: 'wall'};
+  var st = {zone: Z.SHELF, top: 0, tab: 0, card: 0, shelf: 0, races: 0, drawer: 0, grid: 0, row: 0, edit: 0, lang: 0, city: 0, key: 0, leave: 0, wall: 0};
   var cards = [];
 
-  function sheetOpen() { return st.zone === Z.APPS || st.zone === Z.SETTINGS || st.zone === Z.EDIT || st.zone === Z.LANG || st.zone === Z.CITY || st.zone === Z.KEY || st.zone === Z.ABOUT; }
+  /** The drawer is up for the Formula 1 row and the keys alike: both ride in it (home.css). */
+  function inDrawer() { return st.zone === Z.RACES || st.zone === Z.DRAWER; }
+
+  function sheetOpen() { return st.zone === Z.APPS || st.zone === Z.SETTINGS || st.zone === Z.EDIT || st.zone === Z.LANG || st.zone === Z.CITY || st.zone === Z.KEY || st.zone === Z.ABOUT || st.zone === Z.LEAVE || st.zone === Z.WALL || st.zone === Z.RACEINFO; }
 
   function updateFocus() {
     var i, list;
+    if (st.top < topMin()) st.top = topMin();   // the tabs went away (picks off, List layout)
     list = $('tabs').children;
     for (i = 0; i < list.length; i++) {
       setClass(list[i], 'on', i === st.tab);
@@ -449,6 +453,9 @@
     revealShelf();
     list = document.querySelectorAll('#drawer .key');
     for (i = 0; i < list.length; i++) setClass(list[i], 'focus', st.zone === Z.DRAWER && st.drawer === i);
+    list = document.querySelectorAll('#racetrack .race');
+    for (i = 0; i < list.length; i++) setClass(list[i], 'focus', st.zone === Z.RACES && st.races === i);
+    placeRaces();
     list = document.querySelectorAll('#apps .cell');
     for (i = 0; i < list.length; i++) setClass(list[i], 'focus', st.zone === Z.APPS && st.grid === i);
     var rows = Math.max(1, Math.ceil(others.length / 5)), r = Math.floor(st.grid / 5), first = Math.max(0, Math.min(rows - 3, r - 1));
@@ -456,10 +463,12 @@
     focusRows($('settings'), st.row, st.zone === Z.SETTINGS);
     focusRows($('shelfedit'), st.edit, st.zone === Z.EDIT);
     focusRows($('langpick'), st.lang, st.zone === Z.LANG);
+    focusRows($('leavepick'), st.leave, st.zone === Z.LEAVE);
+    focusRows($('wallpick'), st.wall, st.zone === Z.WALL);
     if (langHint) langHint.textContent = I18N.digits((st.lang + 1) + ' / ' + languageChoices().length) + '  ·  ' + tr('OK picks, Back cancels.');
     focusRows($('citypick'), st.city, st.zone === Z.CITY);
     focusRows($('keypick'), st.key, st.zone === Z.KEY);
-    setClass(body, 'drawer-open', st.zone === Z.DRAWER);
+    setClass(body, 'drawer-open', inDrawer());
     followSoon();
   }
 
@@ -487,6 +496,25 @@
     return (r.left + r.right) / 2;
   }
 
+  /** The top row, as it is on screen: the tabs (Explore/Movies/Shows), then the round buttons. */
+  function topNodes() {
+    var out = [], tabs = $('tabs').children, buttons = $('buttons').children, i;
+    for (i = 0; i < tabs.length; i++) out.push(tabs[i]);
+    for (i = 0; i < buttons.length; i++) out.push(buttons[i]);
+    return out;
+  }
+
+  /** The first item in the top row: 0 when the tabs are there, 3 (Live TV) when they're hidden (picks off or List). */
+  function topMin() {
+    return Data.hasKey() && Prefs.picks() && Prefs.layout() !== 'list' ? 0 : 3;
+  }
+
+  /** What Up lands on: the tab or round button above this item, or Live TV when the tabs aren't there. */
+  function topAbove(node) {
+    var min = topMin();
+    return min ? min : nearest(topNodes(), centerX(node));
+  }
+
   // MARK: - Top: title, tabs, buttons, quotes
 
   var TAB_KIND = [null, 'movie', 'tv'];
@@ -510,23 +538,26 @@
       el('div', 'tip', r, defs[b][1]);
       hover(r, Z.TOP, 3 + b);
     }
-    buttonsRoom = -1;
     placeButtons();
+    renderStatus();
   }
 
-  var buttonsRoom = -1;
+  // MARK: - Status icons: Wi-Fi or Ethernet after the title (Bluetooth and a USB drive are Android's: no web API shows them)
 
-  /**
-   * The buttons sit at the end edge of the screen: the right, or the left when mirrored. Home Settings > Small clock
-   * puts the time there while the picks show (without them the big clock is on screen), and the buttons make room.
-   */
-  function placeButtons() {
-    var clock = $('smallclock'), on = Prefs.cornerClock() && !hasClass(body, 'no-picks');
-    setClass(body, 'small-clock', on);
-    var room = on ? clock.offsetWidth + 16 : 0, list = $('buttons').children;
-    if (room === buttonsRoom) return;
-    buttonsRoom = room;
-    for (var b = 0; b < list.length; b++) startAt(list[b], 1596 + 88 * b - room);
+  var network = '';
+
+  function renderStatus() {
+    var box = $('status'), titleShown = !/\b(picks-off|no-key|layout-list)\b/.test(body.className);
+    box.innerHTML = '';
+    if (Prefs.statusIcons() && network) sym(network, box);
+    box.style.left = (76 + (titleShown ? $('title').offsetWidth + 28 : 0)) + 'px';
+  }
+
+  function updateStatus() {
+    if (!Prefs.statusIcons()) { network = ''; renderStatus(); return; }
+    TV.network(function (now) {
+      if (now !== network) { network = now; renderStatus(); }
+    });
   }
 
   function renderQuotes() {
@@ -541,6 +572,72 @@
 
   // MARK: - Picks and background
 
+  // MARK: - Look: layout, focus, background, wallpaper (Home Settings)
+
+  /** The wallpaper in use: its entry in window.WALLPAPERS, or null when the build has none. */
+  function wallpaper() {
+    var list = window.WALLPAPERS || [], id = Prefs.wallpaper();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+
+  /** Points #wall at the chosen photo (a background-image it already has is left alone). */
+  function showWallpaper() {
+    var w = wallpaper(), wall = $('wall');
+    if (!w) return;
+    if (wall.getAttribute('data-wall') !== w.id) {
+      wall.setAttribute('data-wall', w.id);
+      wall.style.backgroundImage = 'url(' + w.file + ')';
+      wall.style.backgroundPosition = w.pos;
+    }
+  }
+
+  /** The stage's look: Dock or List, Glass or Type focus, Photo (a wallpaper)/Light/Dark background. */
+  function applyLook() {
+    var layout = Prefs.layout(), bg = Prefs.background(), type = Prefs.focus() === 'type';
+    var photo = bg === 'photo' && !!wallpaper();
+    if (photo) showWallpaper();
+    setClass(body, 'layout-list', layout === 'list');
+    setClass(body, 'layout-dock', layout !== 'list');
+    setClass(body, 'focus-type', type);
+    setClass(body, 'focus-glass', !type);
+    setClass(body, 'photo-wall', photo);
+    setClass(body, 'bg-photo', bg === 'photo');
+    setClass(body, 'bg-light', bg === 'light');
+    setClass(body, 'bg-dark', bg === 'dark');
+    // The apps' and the buttons' labels, the plate's material (only over a photo, in Glass) and the clock's font.
+    setClass(body, 'apps-icons', Prefs.apps() === 'icons');
+    setClass(body, 'apps-both', Prefs.apps() === 'both');
+    setClass(body, 'apps-text', Prefs.apps() === 'text');
+    setClass(body, 'controls-icons', Prefs.controls() === 'icons');
+    setClass(body, 'controls-both', Prefs.controls() === 'both');
+    setClass(body, 'controls-text', Prefs.controls() === 'text');
+    setClass(body, 'mat-soft', photo && !type && Prefs.material() === 'soft');
+    setClass(body, 'mat-frost', photo && !type && Prefs.material() === 'frost');
+    setClass(body, 'mat-tint', photo && !type && Prefs.material() === 'tint');
+    setClass(body, 'clock-manrope', Prefs.clockFont() === 'manrope');
+    setClass(body, 'clock-geist', Prefs.clockFont() === 'geist');
+    setClass(body, 'clock-newsreader', Prefs.clockFont() === 'newsreader');
+    placeButtons();
+  }
+
+  /**
+   * Lines the round buttons up so the last one ends at the margin: text buttons are wider than the circles. Home
+   * Settings > Small clock puts the time there while the picks show (without them the big clock is on screen), and the
+   * buttons make room.
+   */
+  function placeButtons() {
+    var clock = $('smallclock'), on = Prefs.cornerClock() && !hasClass(body, 'no-picks');
+    setClass(body, 'small-clock', on);
+    var list = $('buttons').children, gap = body.className.indexOf('controls-both') >= 0 ? 60 : 20, total = 0, i;
+    for (i = 0; i < list.length; i++) total += list[i].offsetWidth + (i ? gap : 0);
+    var x = 1840 - total - (on ? clock.offsetWidth + 16 : 0);
+    for (i = 0; i < list.length; i++) {
+      startAt(list[i], x);   // from the start edge, as the rest: the right, or the left when mirrored
+      x += list[i].offsetWidth + gap;
+    }
+  }
+
   var cardArt = [];   // each card's poster address as drawn
 
   function renderCards() {
@@ -548,12 +645,21 @@
     var only = Data.showsOnly();
     if (!Data.hasKey() && st.tab !== (only ? 2 : 0)) { st.tab = only ? 2 : 0; st.card = 0; }
     var list = Data.picks(TAB_KIND[st.tab]);
-    var holder = $('cards');
-    setClass(body, 'no-picks', !list.length);
+    var holder = $('cards'), asList = Prefs.layout() === 'list';
+    setClass(body, 'no-picks', asList || !list.length);
+    setClass(body, 'picks-off', asList || !Prefs.picks());
     placeButtons();   // the small clock comes and goes with the picks
     setClass(body, 'no-key', !Data.hasKey() && !only);   // as on Android: no title or tabs that could never show anything
     setClass(body, 'shows-only', only);
-    if (!Data.hasKey() && st.zone === Z.TOP && st.top < 3) st.top = 3;
+    if (topMin() && st.zone === Z.TOP && st.top < 3) st.top = 3;
+    if (asList) {
+      // The List layout is the apps and the time: no picks, but the photo stays behind them.
+      cards = [];
+      if (holder.children.length) holder.innerHTML = '';
+      if (st.zone === Z.CARDS) st.zone = Z.SHELF;
+      backdrop('');   // the photo behind the home screen is the wallpaper (#wall), not a pick's still
+      return;
+    }
     var same = list.length === cards.length;
     // The poster's address too: a style picked in Posters with ratings changes it for the same picks.
     for (var i = 0; same && i < list.length; i++) same = list[i].id === cards[i].id && list[i].backdrop === cards[i].backdrop && list[i].meta === cards[i].meta && Data.poster(list[i], 'w342') === cardArt[i];
@@ -577,7 +683,7 @@
     }
     st.card = Math.min(st.card, Math.max(0, list.length - 1));
     if (!list.length && st.zone === Z.CARDS) st.zone = Z.SHELF;
-    backdrop(list.length ? Data.image(list[st.card].backdrop, 'w300') : '');
+    backdrop('');
     updateFocus();
   }
 
@@ -656,6 +762,9 @@
   /** The focused pick's photo as the background once the focus has rested on it: a quick run along the row fades once. */
   function followSoon() {
     clearTimeout(bgTimer);
+    // Only the plain Photo background shows the still: a wallpaper, Light and Dark hide its canvas (home.css), so the
+    // fetch and the draw would never be seen.
+    if (Prefs.background() !== 'photo' || wallpaper()) return;
     bgTimer = setTimeout(function () {
       if (cards.length) backdrop(Data.image(cards[Math.min(st.card, cards.length - 1)].backdrop, 'w300'));
     }, BG_FOLLOW_MS);
@@ -680,6 +789,7 @@
   var shelfFirst = 0, tileStep = 0, tileLeft = 0;
 
   function renderShelf() {
+    if (Prefs.layout() === 'list') { renderList(); return; }
     var n = Math.min(shelf.length, SHELF_VISIBLE), gap = 48, pad = 40;
     // 16:9 tiles, as on Android: never taller than 126, and the glass keeps its bottom edge.
     var tw = Math.min(126 * 16 / 9, (1760 - Math.max(0, n - 1) * gap) / Math.max(1, n)), th = tw * 9 / 16;
@@ -702,6 +812,7 @@
       t.style.width = tw + 'px';
       t.style.height = th + 'px';
       face(shelf[i], t, wordFit(shelf[i].title, tw, 30));
+      if (Prefs.apps() !== 'icons') el('div', 'app-label', t, shelf[i].title);
       hover(t, Z.SHELF, i);
     }
     // More apps than fit: a small arrow inside the glass's edge on each side that has more, where no tile reaches
@@ -734,11 +845,50 @@
 
   /** Scrolls the shelf, one app at a time, so the focused app is shown. */
   function revealShelf() {
+    if (Prefs.layout() === 'list') { placeList(); return; }
     var n = Math.min(shelf.length, SHELF_VISIBLE);
     var first = Math.max(0, Math.min(Math.max(shelfFirst, st.shelf - n + 1), Math.min(st.shelf, shelf.length - n)));
     if (first === shelfFirst || !shelf.length) return;
     shelfFirst = first;
     placeTiles();
+  }
+
+  // MARK: - List layout: the same shelf apps as rows, the time on the right, no picks
+
+  var LIST_VISIBLE = 6, LIST_H = 104, LIST_GAP = 14, listFirst = 0;
+
+  function renderList() {
+    var platter = $('platter');
+    platter.style.display = 'none';
+    platter.innerHTML = '';
+    $('quotes').style.right = '80px';
+    var tiles = $('tiles'), left = 112, top = 148;
+    tiles.innerHTML = '';
+    tileStep = LIST_H + LIST_GAP;
+    tileLeft = left;
+    for (var i = 0; i < shelf.length; i++) {
+      var t = el('div', 'tile', tiles);
+      t.style.left = left + 'px';
+      t.style.top = (top + i * tileStep) + 'px';
+      t.style.width = '1040px';
+      t.style.height = LIST_H + 'px';
+      face(shelf[i], el('div', 'appicon', t), 20);
+      el('div', 'name', t, shelf[i].title);
+      hover(t, Z.SHELF, i);
+    }
+    st.shelf = Math.min(st.shelf, Math.max(0, shelf.length - 1));
+    placeList();
+  }
+
+  /** Scrolls the list (a transform on #tiles) so the focused app is shown, and back up when it moves up. */
+  function placeList() {
+    var n = Math.min(shelf.length, LIST_VISIBLE), maxFirst = Math.max(0, shelf.length - n);
+    var first = Math.max(0, Math.min(Math.max(listFirst, st.shelf - n + 1), st.shelf, maxFirst));
+    listFirst = first;
+    var row = $('tiles');
+    row.style.webkitTransform = row.style.transform = 'translateY(' + (-first * tileStep) + 'px)';
+    setClass($('tilesview'), 'fade-top', first > 0);
+    setClass($('tilesview'), 'fade-bottom', first < maxFirst);
   }
 
   // MARK: - Drawer
@@ -778,6 +928,12 @@
       hover(key, Z.DRAWER, k);
       xPos += tw + gap;
     }
+    var band = el('div', 'races', d);
+    band.id = 'races';
+    el('div', 'row-title', band, tr('Formula 1'));
+    el('div', 'track', band).id = 'racetrack';
+    raceSig = '';   // a fresh band needs its tiles again
+    renderRaces();
     renderPanels();
     updateFocus();
   }
@@ -891,18 +1047,172 @@
     }
   }
 
+  // MARK: - Formula 1 row
+
+  var RACE_W = 340, RACE_GAP = 14, RACE_VISIBLE = 5, raceNodes = [], raceSig = '';
+
+  /** The race the row rests on when the drawer opens: the last one run, or the next one, or the first. */
+  function currentRace() {
+    var list = Data.races || [], i, last = -1;
+    for (i = 0; i < list.length; i++) if (list[i].podium.length) last = i;
+    if (last >= 0) return last;
+    for (i = 0; i < list.length; i++) if (list[i].date > Date.now()) return i;
+    return 0;
+  }
+
+  /** A race that's under way (or over): its result is what the tile shows, not the weekend's times. */
+  function raceRan(r) { return r.podium.length > 0 || (r.at > 0 && r.at < Date.now()); }
+
+  /** A session's name: practice keeps its short form, which reads the same in every language; the rest are words. */
+  function sessionLabel(k) {
+    if (k === 'fp1') return 'FP1';
+    if (k === 'fp2') return 'FP2';
+    if (k === 'fp3') return 'FP3';
+    if (k === 'q') return tr('Qualifying');
+    if (k === 'sq') return tr('Sprint qualifying');
+    if (k === 'sprint') return tr('Sprint');
+    return tr('Race');
+  }
+
+  /** One tile per race of the season: its podium, or the weekend's sessions until it's been run. */
+  function renderRaces() {
+    var band = $('races'), track = $('racetrack'), list = Data.races || [];
+    if (!band || !track) return;
+    setClass(band, 'hide', !list.length);
+    if (!list.length) { track.innerHTML = ''; raceNodes = []; raceSig = ''; return; }
+    var sig = I18N.lang + '|' + Data.racesVersion;
+    if (sig === raceSig) return;
+    raceSig = sig;
+    track.innerHTML = '';
+    raceNodes = [];
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i], t = el('div', 'race glass', track), p, x, row;
+      t.style.left = (i * (RACE_W + RACE_GAP)) + 'px';
+      var top = el('div', 'top', t);
+      el('span', 'num', top, String(r.round));
+      el('span', 'where', top, r.city || r.country);
+      el('div', 'name', t, r.name);
+      el('div', 'date', t, r.date ? formatDate('format|EEEE, MMMM d', r.date) : '');
+      var rows = el('div', 'podium', t);
+      if (raceRan(r)) {
+        for (p = 0; p < r.podium.length; p++) {
+          x = r.podium[p];
+          if (!x) continue;
+          row = el('div', 'place', rows);
+          el('span', 'bar', row).style.background = Data.teamColor(x.teamId || x.team);
+          el('span', 'p', row, String(x.p));
+          el('span', 'code', row, x.code);
+          var who = el('span', 'who', row, x.name);
+          if (x.teamName) el('span', 'team', who, x.teamName);
+        }
+      } else {
+        // The weekend as it runs: the race itself is the tile's date line, so it isn't listed twice.
+        for (p = 0; p < r.sessions.length; p++) {
+          x = r.sessions[p];
+          if (x.k === 'race') continue;
+          row = el('div', 'sess', rows);
+          el('span', 'l', row, sessionLabel(x.k));
+          el('span', 't', row, x.at ? Data.weekday(x.at) + ' ' + Data.time(x.at) : '');
+        }
+      }
+      hover(t, Z.RACES, i);
+      raceNodes.push(t);
+    }
+    track.style.width = (list.length * (RACE_W + RACE_GAP)) + 'px';
+    st.races = Math.max(0, Math.min(st.races, list.length - 1));
+    placeRaces();
+    if (inDrawer()) updateFocus();   // new tiles carry no focus class yet
+  }
+
+  /** Slides the row (a transform on #racetrack) so the focused race is among the five on screen. */
+  function placeRaces() {
+    var track = $('racetrack'), n = raceNodes.length;
+    if (!track || !n) return;
+    var max = Math.max(0, n - RACE_VISIBLE), first = Math.max(0, Math.min(max, st.races - 2));
+    track.style.webkitTransform = track.style.transform = 'translateX(' + (-first * (RACE_W + RACE_GAP)) + 'px)';
+  }
+
+  /** Where a race tile sits, left to right, once the row is in place: the drawer moves it, not the layout. */
+  function raceX(i) {
+    var first = Math.max(0, Math.min(Math.max(0, raceNodes.length - RACE_VISIBLE), st.races - 2));
+    return 80 - first * (RACE_W + RACE_GAP) + (raceNodes[i] ? raceNodes[i].offsetLeft : 0) + RACE_W / 2;
+  }
+
   function openDrawer() {
     if (!drawerItems.length) return;
-    var tiles = $('tiles').children;
-    st.zone = Z.DRAWER;
-    st.drawer = Math.min(drawerItems.length - 1, nearest(document.querySelectorAll('#drawer .key'), centerX(tiles[st.shelf])));
+    var tiles = $('tiles').children, keys = document.querySelectorAll('#drawer .key');
+    st.drawer = Math.min(drawerItems.length - 1, nearest(keys, centerX(tiles[st.shelf])));
+    // The season is the row to land on, right under the keys: the race just run is the one to see.
+    if (raceNodes.length) { st.races = currentRace(); st.zone = Z.RACES; }
+    else st.zone = Z.DRAWER;
     updateFocus();
   }
 
   function closeDrawer() {
     var keys = document.querySelectorAll('#drawer .key');
+    var from = st.zone === Z.RACES && raceNodes.length ? raceX(st.races) : centerX(keys[st.drawer]);
     st.zone = Z.SHELF;
-    if (shelf.length) st.shelf = nearest($('tiles').children, centerX(keys[st.drawer]));
+    if (shelf.length) st.shelf = nearest($('tiles').children, from);
+    updateFocus();
+  }
+
+  // MARK: - One race: its classification, or the weekend's timetable before it's run
+
+  var shownRace = null;
+
+  /** The window: two columns of finishers, or, before the race, when each session starts (in the TV's own time). */
+  function renderRaceInfo(r, results) {
+    var box = $('raceinfo').firstChild, i, x, row;
+    box.innerHTML = '';
+    el('div', 'title', box, r.name);
+    el('div', 'f1when', box, (r.city || r.country) + (r.date ? '  ·  ' + formatDate('format|EEEE, MMMM d', r.date) : ''));
+    var cols = el('div', 'f1cols', box), left = el('div', 'f1col a', cols), right = el('div', 'f1col b', cols);
+    if (!raceRan(r)) {
+      // Three sessions beside two, so the columns end level; each line's height is home.css's own.
+      var n = r.sessions.length, first = Math.ceil(n / 2);
+      for (i = 0; i < n; i++) {
+        x = r.sessions[i];
+        row = el('div', 'f1sess', i < first ? left : right);
+        el('span', 'l', row, sessionLabel(x.k));
+        el('span', 't', row, x.at ? Data.weekday(x.at) + ' ' + Data.time(x.at) : '');
+      }
+      cols.style.height = (first * 60) + 'px';
+      el('div', 'hint', box, tr('Back closes.'));
+      return;
+    }
+    var list = results && results.length ? results : r.podium, half = Math.ceil(list.length / 2);
+    for (i = 0; i < list.length; i++) {
+      x = list[i];
+      row = el('div', 'f1res', i < half ? left : right);
+      el('span', 'p', row, x.p ? String(x.p) : '');
+      el('span', 'bar', row).style.background = Data.teamColor(x.teamId || x.team);
+      el('span', 'code', row, x.code);
+      var who = el('span', 'who', row, x.full || x.name);
+      if (x.teamName) el('span', 'team', who, x.teamName);
+      el('span', 'time', row, x.time || '');
+    }
+    cols.style.height = (half * 52) + 'px';
+    el('div', 'hint', box, tr('Back closes.'));
+  }
+
+  function openRaceInfo(r) {
+    if (!r) return;
+    shownRace = r;
+    st.zone = Z.RACEINFO;
+    renderRaceInfo(r, null);
+    setClass($('raceinfo'), 'open', true);
+    updateFocus();
+    if (!raceRan(r)) return;
+    // The podium already there is shown meanwhile; the rest of the field comes in a moment.
+    Data.raceResults(r, function (list) {
+      if (st.zone === Z.RACEINFO && shownRace === r && list && list.length) renderRaceInfo(r, list);
+    });
+  }
+
+  function closeRaceInfo() {
+    shownRace = null;
+    setClass($('raceinfo'), 'open', false);
+    st.zone = Z.RACES;
     updateFocus();
   }
 
@@ -942,6 +1252,11 @@
     closeField('keypick');
     setClass($('citypick'), 'open', false);
     setClass($('keypick'), 'open', false);
+    setClass($('leavepick'), 'open', false);
+    shownRace = null;
+    setClass($('raceinfo'), 'open', false);
+    if (st.zone === Z.WALL) cancelWallpaper(true);
+    setClass($('wallpick'), 'open', false);
     langHint = null;
     st.zone = Z.SHELF;
     updateFocus();
@@ -982,12 +1297,36 @@
       Trakt.available() ? {label: 'Trakt', value: traktValue(), okOnly: true, step: traktOk} : null,
       {label: tr('Watch from the screensaver'), toggle: Prefs.saverWatch(),
         step: function () { Prefs.set('saverWatch', !Prefs.saverWatch()); }},
+      {label: tr('Layout'), value: Prefs.layout() === 'list' ? tr('List') : tr('Dock'),
+        step: function (d) { cycle('layout', ['dock', 'list'], Prefs.layout(), d); renderAll(); }},
+      {label: tr('Focus'), value: Prefs.focus() === 'type' ? tr('Type') : tr('Glass'),
+        step: function (d) { cycle('focus', ['glass', 'type'], Prefs.focus(), d); renderAll(); }},
+      {label: tr('Material'), value: valueName(Prefs.material()),
+        dim: !materialApplies(),
+        step: function (d) { cycle('material', ['soft', 'frost', 'tint'], Prefs.material(), d); applyLook(); }},
+      {label: tr('Background'), value: Prefs.background() === 'light' ? tr('Light')
+        : Prefs.background() === 'dark' ? tr('Dark') : tr('Photo'),
+        step: function (d) { cycle('background', ['photo', 'light', 'dark'], Prefs.background(), d); applyLook(); renderAll(); }},
+      {label: tr('Wallpaper'), value: wallpaper() ? wallpaper().name : '', opens: true, wallpaper: true,
+        step: function (d) { if (d >= 0) openWallpapers(); }},
+      {label: tr('Rotation'), value: valueName(Prefs.rotation()),
+        step: function (d) { cycle('rotation', ['off', 'open', 'five', 'quarter', 'hourly', 'daily'], Prefs.rotation(), d); }},
+      {label: tr('Apps'), value: valueName(Prefs.apps()),
+        step: function (d) { cycle('apps', ['icons', 'both', 'text'], Prefs.apps(), d); renderAll(); }},
+      {label: tr('Home controls'), value: valueName(Prefs.controls()),
+        step: function (d) { cycle('controls', ['icons', 'both', 'text'], Prefs.controls(), d); applyLook(); }},
+      {label: tr('Font'), value: clockFontName(Prefs.clockFont()),
+        step: function (d) { cycle('clockFont', ['inter', 'manrope', 'geist', 'newsreader'], Prefs.clockFont(), d); applyLook(); }},
+      {label: tr('Status icons'), toggle: Prefs.statusIcons(),
+        step: function () { Prefs.set('statusIcons', !Prefs.statusIcons()); updateStatus(); }},
       {label: tr('Weather widget'), toggle: Prefs.weather(),
         step: function () { Prefs.set('weather', !Prefs.weather()); renderPanels(); }},
       {label: tr('City'), value: Prefs.city() || '—', opens: true, city: true,
         step: function (d) { if (d >= 0) openCities(); }},
       {label: tr('Forecast'), value: Prefs.forecast() === 'days' ? tr('Next days') : tr('Next hours'),
         step: function (d) { cycle('forecast', ['hours', 'days'], Prefs.forecast(), d); renderPanels(); }},
+      {label: tr('Movies and shows'), toggle: Prefs.picks(),
+        step: function () { Prefs.set('picks', !Prefs.picks()); renderAll(); }},
       {label: tr('Quotes widget'), toggle: Prefs.quotes(),
         step: function () { Prefs.set('quotes', !Prefs.quotes()); Data.settingsChanged(); }}
     ];
@@ -1001,6 +1340,11 @@
     }
     rows.push({label: tr('TMDB key'), value: Prefs.tmdbKey().length >= 4 ? '•••• ' + Prefs.tmdbKey().slice(-4) : tr('Not set'), opens: true, tmdb: true,
       step: function (d) { if (d >= 0) openKey('tmdb'); }});
+    if (Data.immichServer()) {
+      rows.push({label: tr('Immich key'), value: Prefs.immichKey().length >= 4 ? '•••• ' + Prefs.immichKey().slice(-4) : tr('Not set'), opens: true,
+        immich: true, step: function (d) { if (d >= 0) openKey('immich'); }});
+      if (Prefs.immichKey()) rows.push({label: tr('My Photos'), value: photoName(), step: function (d) { cyclePhotos(d); }});
+    }
     // Without a key: shows from TVmaze, off until switched on here, and named since the TV then talks to it.
     if (!Data.hasKey() && !TV.oldRoots && !Data.kidsPicks) {
       rows.push({label: tr('Picks without a key'), value: Prefs.keylessPicks() ? 'TVmaze' : tr('Off'),
@@ -1022,7 +1366,7 @@
     var sv = Data.services();
     if (sv.length) {
       var someOff = false;   // only the services this TV has count
-      for (var q = 0; q < sv.length; q++) someOff = someOff || Prefs.serviceOff(sv[q].key);
+      for (var q = 0; q < sv.length; q++) someOff = someOff || (!Prefs.byName(sv[q].key) && Prefs.serviceOff(sv[q].key));   // one found by name starts off
       rows.push({label: tr('Picks from'), value: someOff ? tr('services|Some') : tr('services|All'),
         step: function () { Prefs.set('servicesOff', []); Data.settingsChanged(); }});
       for (var j = 0; j < sv.length; j++) {
@@ -1060,6 +1404,26 @@
         step: function (d) { Prefs.set('darkUntil', (Prefs.darkUntil() + (d || 1) * 30 + 1440) % 1440); checkNight(); }});
     }
     return rows;
+  }
+
+  function photoName() {
+    var source = Prefs.photoSource();
+    return source === 'default' ? tr('photos|Default') : source === 'immich' ? tr('Immich: all')
+      : trf('Immich: {album}', {album: Prefs.photoAlbumName()});
+  }
+
+  /** My Photos: the picks' photos, all of Immich, then each of its albums. */
+  function cyclePhotos(d) {
+    var list = [{source: 'default'}, {source: 'immich'}], albums = Data.immichAlbums(), at = 0, i;
+    for (i = 0; i < albums.length; i++) list.push({source: 'album', id: albums[i].id, name: albums[i].name});
+    for (i = 0; i < list.length; i++) {
+      if (list[i].source === Prefs.photoSource() && (list[i].source !== 'album' || list[i].id === Prefs.photoAlbum())) at = i;
+    }
+    var c = list[(at + (d || 1) + list.length) % list.length];
+    Prefs.set('photoSource', c.source);
+    Prefs.set('photoAlbum', c.id || '');
+    Prefs.set('photoAlbumName', c.name || '');
+    Data.immichChanged();
   }
 
   /** "7:00 PM" or "19:00" as the Clock row and the language say (Data.time: also right without Intl, on Tizen 2). */
@@ -1108,6 +1472,49 @@
     traktStays();
     Trakt.signOut();
   }
+
+  /** The names of the settings' values, as CleanFrame has them (Icons and text, Clear tint...). */
+  function valueName(value) {
+    var names = {soft: tr('Soft'), frost: tr('Frost'), tint: tr('Clear tint'), icons: tr('Icons'),
+      both: tr('Icons and text'), text: tr('Text'), off: tr('Off'), daily: tr('Daily'), hourly: tr('Hourly'),
+      open: tr('Each time Home opens'), five: tr('Every 5 minutes'), quarter: tr('Every 15 minutes')};
+    return names[value] || value;
+  }
+
+  /** Font names are the same in every language, so the clock's three aren't translated. */
+  function clockFontName(id) { return id === 'manrope' ? 'Manrope' : id === 'geist' ? 'Geist' : id === 'newsreader' ? 'Newsreader' : 'Inter'; }
+
+  /** Material shows on the focused plate: with a wallpaper behind and the Glass focus (the Type focus has no plate). */
+  function materialApplies() {
+    return Prefs.background() === 'photo' && Prefs.focus() === 'glass' && !!wallpaper();
+  }
+
+  /** Left/Right on the Wallpaper row: the previous or next photo, and the Photo background to see it. */
+  function stepWallpaper(d, auto) {
+    var list = window.WALLPAPERS || [], i = 0;
+    if (!list.length || !d) return;
+    var id = Prefs.wallpaper();
+    for (var k = 0; k < list.length; k++) if (list[k].id === id) i = k;
+    i = (i + d + list.length) % list.length;
+    Prefs.set('wallpaper', list[i].id);
+    Prefs.set('wallpaperAt', Date.now());
+    if (!auto) Prefs.set('background', 'photo');   // a photo picked by hand shows itself
+    applyLook();
+    checkNight();
+  }
+
+  var ROTATION_MS = {five: 5 * 60 * 1000, quarter: 15 * 60 * 1000, hourly: 60 * 60 * 1000, daily: 24 * 60 * 60 * 1000};
+
+  /** Rotation: the next wallpaper once a day or once an hour, while a wallpaper is showing (as CleanFrame pauses it). */
+  function checkRotation() {
+    var ms = ROTATION_MS[Prefs.rotation()];
+    if (!ms) return;
+    var at = Prefs.wallpaperAt();
+    if (!at) { Prefs.set('wallpaperAt', Date.now()); return; }
+    if (Prefs.background() !== 'photo' || Date.now() - at < ms) return;
+    stepWallpaper(1, true);
+  }
+
 
   function renderSettings() {
     var box = $('settings').firstChild;
@@ -1358,6 +1765,16 @@
           + '\n' + I18N.digits(2) + '. ' + tr('Copy the API key it gives you.')
       };
     }
+    if (keyKind === 'immich') {
+      return {
+        title: tr('Immich key'), removeAsk: tr('Remove the key'), checking: tr('Connecting…'),
+        bad: tr('Immich refused this key.'), refused: tr('Immich refused this key.'),
+        unreachable: function (e) { return trf("Couldn't reach Immich: {error}", {error: e}); }, saved: '',
+        placeholder: tr('Immich key'), pref: 'immichKey', onTV: !!Prefs.immichKey(),
+        // The server answers with the albums when it takes the key: that's the check, and the albums are the next row's choices.
+        check: Data.immichKey, changed: Data.immichChanged, steps: ''
+      };
+    }
     return {
       title: tr('TMDB key'), removeAsk: tr('Remove the TMDB key?'), checking: tr('Checking the key with TMDB…'),
       bad: tr("That doesn't look like a TMDB key."), refused: tr('TMDB refused this key.'),
@@ -1394,13 +1811,13 @@
     hover(save, Z.KEY, 1);
     if (kt.onTV) hover(el('div', 'row', holder, tr('Remove the key')), Z.KEY, 2);
     if (keyStatus) setClass(el('div', 'hint', box, keyStatus), 'warn', keyWarn);
-    el('div', 'hint steps', box, kt.steps);
+    if (kt.steps) el('div', 'hint steps', box, kt.steps);
     if (inField) openField('keypick');
     updateFocus();
   }
 
   function openKey(kind) {
-    keyKind = kind === 'watchmode' || kind === 'rpdb' ? kind : 'tmdb';
+    keyKind = kind === 'watchmode' || kind === 'rpdb' || kind === 'immich' ? kind : 'tmdb';
     setClass($('settings'), 'open', false);
     st.zone = Z.KEY;
     st.key = 0;
@@ -1444,7 +1861,8 @@
       Prefs.set(kt.pref, key);
       if (fieldOf('keypick')) fieldOf('keypick').value = '';
       kt.changed();
-      setKeyStatus(kt.saved);
+      if (keyKind === 'immich') closeKey();
+      else setKeyStatus(kt.saved);
     });
   }
 
@@ -1527,16 +1945,108 @@
     updateFocus();
   }
 
+  // MARK: - Wallpaper: the photos in a list, the home screen behind shows the one under the focus
+
+  var wallTimer = 0;
+
+  function renderWallpapers() {
+    var box = $('wallpick').firstChild, list = window.WALLPAPERS || [];
+    box.innerHTML = '';
+    el('div', 'title', box, tr('Wallpaper'));
+    var view = el('div', 'list', box), holder = el('div', 'rows', view);
+    view.style.height = Math.min(list.length, 7) * 78 + 'px';
+    for (var i = 0; i < list.length; i++) {
+      var row = el('div', 'row', holder, list[i].name);
+      if (list[i].id === Prefs.wallpaper()) sym('check', el('span', 'value', row));
+      hover(row, Z.WALL, i);
+    }
+    el('div', 'hint', box, tr('OK sets the wallpaper. Back keeps the last one.'));
+    updateFocus();
+  }
+
+  function openWallpapers() {
+    var list = window.WALLPAPERS || [];
+    if (!list.length) return;
+    setClass($('settings'), 'open', false);
+    st.zone = Z.WALL;
+    st.wall = 0;
+    for (var i = 0; i < list.length; i++) if (list[i].id === Prefs.wallpaper()) st.wall = i;
+    renderWallpapers();
+    setClass($('wallpick'), 'open', true);
+    updateFocus();
+  }
+
+  /** The photo under the focus on the home screen itself (nothing is saved); a moment after the focus settles. */
+  function previewWallpaper() {
+    clearTimeout(wallTimer);
+    wallTimer = setTimeout(function () {
+      var w = (window.WALLPAPERS || [])[st.wall], theme = Prefs.theme();
+      if (!w || st.zone !== Z.WALL) return;
+      var wall = $('wall');
+      wall.setAttribute('data-wall', w.id);
+      wall.style.backgroundImage = 'url(' + w.file + ')';
+      wall.style.backgroundPosition = w.pos;
+      setClass(body, 'photo-wall', true);
+      setClass(body, 'bg-photo', true);
+      setClass(body, 'bg-light', false);
+      setClass(body, 'bg-dark', false);
+      setClass(body, 'night', theme === 'dark' ? true : theme === 'light' ? false : w.tone === 'dark');
+    }, 180);
+  }
+
+  /** OK: the photo under the focus becomes the wallpaper (and the Photo background); the list stays open. */
+  function applyWallpaper() {
+    var w = (window.WALLPAPERS || [])[st.wall];
+    if (!w) return;
+    clearTimeout(wallTimer);
+    if (w.id !== Prefs.wallpaper() || Prefs.background() !== 'photo') {
+      Prefs.set('wallpaper', w.id);
+      Prefs.set('wallpaperAt', Date.now());
+      Prefs.set('background', 'photo');
+    }
+    applyLook();
+    checkNight();
+    renderWallpapers();
+  }
+
+  /** Back (or any other way out): the saved look comes back; `stay` leaves the zone to the caller. */
+  function cancelWallpaper(stay) {
+    clearTimeout(wallTimer);
+    applyLook();
+    checkNight();
+    if (stay) return;
+    setClass($('wallpick'), 'open', false);
+    openSettings();
+    for (var i = 0; i < rowsNow.length; i++) if (rowsNow[i].wallpaper) st.row = i;
+    updateFocus();
+  }
+
+  // MARK: - Leave Home (Samsung): Back on the first screen asks before going out to Samsung's own Home
+
+  function openLeave() {
+    var box = $('leavepick').firstChild;
+    box.innerHTML = '';
+    el('div', 'title', box, tr('Leave Home?'));
+    var list = el('div', 'list', box), holder = el('div', 'rows', list), names = [tr('Stay'), tr('Samsung Home')];
+    list.style.height = names.length * 78 + 'px';
+    for (var i = 0; i < names.length; i++) hover(el('div', 'row', holder, names[i]), Z.LEAVE, i);
+    st.zone = Z.LEAVE;
+    st.leave = 0;
+    setClass($('leavepick'), 'open', true);
+    updateFocus();
+  }
+
   // MARK: - Shelf and inputs editors: which ones, in what order
 
   var editKind = 'shelf';   // which editor the sheet shows: 'shelf' (apps) or 'inputs'
 
   function editList() {
     var ids = shelf.map(function (a) { return a.id; });
+    // on the shelf in order, then the apps taken off in this session (the last one first), then the rest by name
+    function rank(id) { var i = ids.indexOf(id); return i >= 0 ? i : removedAt(id) >= 0 ? 100 + removedAt(id) : 1000; }
     return {ids: ids, rows: apps.slice().sort(function (a, b) {
-      var ia = ids.indexOf(a.id), ib = ids.indexOf(b.id);
-      if (ia >= 0 || ib >= 0) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-      return a.title.toLowerCase() < b.title.toLowerCase() ? -1 : 1;
+      var d = rank(a.id) - rank(b.id);
+      return d || (a.title.toLowerCase() < b.title.toLowerCase() ? -1 : 1);
     })};
   }
 
@@ -1545,6 +2055,14 @@
     var shown = orderedInputs(), hidden = Prefs.inputsHidden(), rows = shown.slice();
     for (var i = 0; i < inputs.length; i++) if (hidden.indexOf(inputs[i].key) >= 0) rows.push(inputs[i]);
     return {keys: shown.map(function (x) { return x.key; }), rows: rows};
+  }
+
+  var MAX_SHELF = 9;
+  var undoLog = [], removedLog = [];   // this visit to the editor: what to undo, and where taken-off apps were
+
+  function removedAt(id) {
+    for (var i = 0; i < removedLog.length; i++) if (removedLog[i].id === id) return i;
+    return -1;
   }
 
   function renderEdit() {
@@ -1561,7 +2079,14 @@
       var row = el('div', 'row', holder, I18N.name(forInputs ? item.label || tr('Live TV') : item.title));
       var place = el('span', 'value', row, at >= 0 ? '#' + (at + 1) : tr('shelf|Off'));
       if (at >= 0) sym('check', place).style[rtl ? 'marginRight' : 'marginLeft'] = '16px';   // shown: a check, as in the pickers
+      else if (!forInputs && removedAt(item.id) >= 0) place.textContent = tr('Recently removed');
       hover(row, Z.EDIT, i);
+    }
+    if (!forInputs) {
+      var last = undoLog[undoLog.length - 1];
+      var undo = el('div', 'row' + (last ? '' : ' dim'), holder, tr('Undo'));
+      if (last) el('span', 'value', undo, last.name);
+      hover(undo, Z.EDIT, e.rows.length);
     }
     if (forInputs) el('div', 'hint', box, tr('OK shows or hides an input. ← → change the order.'));
     else el('div', 'hint', box, tr('OK adds or removes an app. ← → change the order.'));
@@ -1573,6 +2098,8 @@
     st.zone = Z.EDIT;
     st.edit = 0;
     editKind = kind;
+    undoLog = [];
+    removedLog = [];
     renderEdit();
     setClass($('shelfedit'), 'open', true);
     updateFocus();
@@ -1588,22 +2115,46 @@
 
   function editShelf(dx) {
     var e = editList(), app = e.rows[st.edit];
-    if (!app) return;
-    var ids = e.ids.slice(), at = ids.indexOf(app.id);
+    if (!app) { if (dx === 0) undoShelf(); return; }   // the row after the apps is Undo
+    var ids = e.ids.slice(), at = ids.indexOf(app.id), was = removedLog.slice();
     if (dx === 0) {
-      if (at >= 0) ids.splice(at, 1);
-      else ids.push(app.id);
+      if (at >= 0) {
+        if (ids.length <= 1) { toast(tr('The shelf needs at least one app.')); return; }
+        ids.splice(at, 1);
+        removedLog.unshift({id: app.id, at: at});
+      } else {
+        if (ids.length >= MAX_SHELF) { toast(tr('The shelf holds up to 9 apps.')); return; }
+        var r = removedAt(app.id);
+        if (r >= 0) { ids.splice(Math.min(removedLog[r].at, ids.length), 0, app.id); removedLog.splice(r, 1); }   // back where it was
+        else ids.push(app.id);
+      }
     } else {
       if (at < 0) return;
       var to = Math.max(0, Math.min(ids.length - 1, at + dx));
+      if (to === at) return;
       ids.splice(at, 1);
       ids.splice(to, 0, app.id);
     }
+    undoLog.push({ids: e.ids, removed: was, name: app.title});
+    saveShelf(ids, app.id);
+  }
+
+  function undoShelf() {
+    var last = undoLog.pop();
+    if (!last) return;
+    removedLog = last.removed;
+    saveShelf(last.ids, '');
+  }
+
+  /** The shelf as these ids, everywhere it shows; the focus follows `follow` (an app id), or stays where it is. */
+  function saveShelf(ids, follow) {
     Prefs.set('shelf', ids);
     pickShelf();
+    Data.setApps(shelf);
     renderShelf();
+    renderCards();
     var again = editList();
-    for (var i = 0; i < again.rows.length; i++) if (again.rows[i].id === app.id) st.edit = i;
+    for (var i = 0; follow && i < again.rows.length; i++) if (again.rows[i].id === follow) st.edit = i;
     renderEdit();
   }
 
@@ -1763,7 +2314,7 @@
       case Z.TOP:
         if (st.top < 3) return;
         if (st.top === 3) { var box2 = boxTV(); if (box2) launcher(box2.id, boxLabel())(); }
-        else if (st.top === 4) { st.zone = Z.SHELF; openDrawer(); st.drawer = firstPort(); updateFocus(); }
+        else if (st.top === 4) { st.zone = Z.SHELF; openDrawer(); st.zone = Z.DRAWER; st.drawer = firstPort(); updateFocus(); }
         else openSettings();
         return;
       case Z.CARDS:
@@ -1774,6 +2325,9 @@
         return;
       case Z.DRAWER:
         if (drawerItems[st.drawer]) drawerItems[st.drawer].run();
+        return;
+      case Z.RACES:
+        openRaceInfo((Data.races || [])[st.races]);
         return;
       case Z.APPS:
         if (others[st.grid]) launcher(others[st.grid].id, others[st.grid].title)();
@@ -1796,6 +2350,13 @@
         return;
       case Z.ABOUT:
         closeAbout();
+        return;
+      case Z.WALL:
+        applyWallpaper();
+        return;
+      case Z.LEAVE:
+        closeSheets();
+        if (st.leave === 1) TV.openHome(function (ok) { if (!ok) toast(tr("Couldn't open Samsung Home")); });
         return;
     }
   }
@@ -1820,29 +2381,52 @@
     if (rtl && (st.zone === Z.SHELF || st.zone === Z.CARDS || st.zone === Z.TOP || st.zone === Z.DRAWER || st.zone === Z.APPS || st.zone === Z.EDIT)) dx = -dx;
     switch (st.zone) {
       case Z.SHELF:
+        if (Prefs.layout() === 'list') {
+          // List: Up/Down the apps, Right to the round buttons, Down past the last one to the drawer.
+          if (dy) {
+            if (dy > 0 && st.shelf >= shelf.length - 1) { openDrawer(); return; }
+            if (dy < 0 && st.shelf <= 0) { st.zone = Z.TOP; st.top = 3; break; }
+            st.shelf = Math.max(0, Math.min(shelf.length - 1, st.shelf + dy));
+          } else if (dx > 0) { st.zone = Z.TOP; st.top = 3; }
+          break;
+        }
         if (dx) st.shelf = Math.max(0, Math.min(shelf.length - 1, st.shelf + dx));
         else if (dy > 0) { openDrawer(); return; }
         else if (dy < 0) {
           if (cards.length) { st.zone = Z.CARDS; st.card = nearest(cardNodes, centerX(tiles[st.shelf])); }
-          else { st.zone = Z.TOP; st.top = Data.hasKey() ? st.tab : 3; }
+          else { st.zone = Z.TOP; st.top = topAbove(tiles[st.shelf]); }
         }
         break;
       case Z.CARDS:
         if (dx) st.card = Math.max(0, Math.min(cards.length - 1, st.card + dx));
-        else if (dy < 0) { st.zone = Z.TOP; st.top = Data.hasKey() ? st.tab : 3; }   // TVmaze's picks have no tabs
+        else if (dy < 0) { st.zone = Z.TOP; st.top = topAbove(cardNodes[st.card]); }
         else if (shelf.length) { st.zone = Z.SHELF; st.shelf = nearest(tiles, centerX(cardNodes[st.card])); }
         break;
       case Z.TOP:
         if (dx) {
-          st.top = Math.max(Data.hasKey() ? 0 : 3, Math.min(5, st.top + dx));   // without the picks the tabs can't hold focus
+          st.top = Math.max(topMin(), Math.min(5, st.top + dx));
           if (st.top < 3) selectTab(st.top);   // as on Apple TV: focusing a tab selects it
         } else if (dy > 0) {
-          if (cards.length) { st.zone = Z.CARDS; st.card = Math.min(cards.length - 1, st.top < 3 ? 0 : cards.length - 1); }
+          if (cards.length) { st.zone = Z.CARDS; st.card = nearest(cardNodes, centerX(topNodes()[st.top])); }
           else st.zone = Z.SHELF;
+        }
+        break;
+      case Z.RACES:
+        if (dx) st.races = Math.max(0, Math.min(raceNodes.length - 1, st.races + dx));
+        else if (dy < 0) {
+          // Up to the keys; ↓ has nothing below the season (the weather and prices don't take focus).
+          var keys = document.querySelectorAll('#drawer .key'), best = 0, near = 1e9;
+          for (var k = 0; k < keys.length; k++) {
+            var d = Math.abs(keys[k].offsetLeft + keys[k].offsetWidth / 2 - raceX(st.races));
+            if (d < near) { near = d; best = k; }
+          }
+          st.zone = Z.DRAWER;
+          st.drawer = best;
         }
         break;
       case Z.DRAWER:
         if (dx) st.drawer = Math.max(0, Math.min(drawerItems.length - 1, st.drawer + dx));
+        else if (dy > 0) { if (raceNodes.length) st.zone = Z.RACES; }
         else if (dy < 0) { closeDrawer(); return; }
         break;
       case Z.APPS:
@@ -1859,7 +2443,8 @@
         break;
       case Z.EDIT:
         var editRows = editKind === 'inputs' ? inputsEditList().rows : editList().rows;
-        if (dy) st.edit = Math.max(0, Math.min(editRows.length - 1, st.edit + dy));
+        // the shelf's list has Undo after its apps
+        if (dy) st.edit = Math.max(0, Math.min(editRows.length - (editKind === 'inputs' ? 1 : 0), st.edit + dy));
         else if (dx) { if (editKind === 'inputs') editInputs(dx); else editShelf(dx); }
         break;
       case Z.LANG:
@@ -1870,6 +2455,12 @@
         break;
       case Z.KEY:
         if (dy) st.key = Math.max(0, Math.min(keyRows() - 1, st.key + dy));
+        break;
+      case Z.WALL:
+        if (dy) { st.wall = Math.max(0, Math.min((window.WALLPAPERS || []).length - 1, st.wall + dy)); previewWallpaper(); }
+        break;
+      case Z.LEAVE:
+        if (dy) st.leave = Math.max(0, Math.min(1, st.leave + dy));
         break;
     }
     updateFocus();
@@ -1888,24 +2479,28 @@
     if (st.zone === Z.CITY) { closeCities(false); return; }
     if (st.zone === Z.KEY) { if (keyAsking) askRemoveKey(false); else closeKey(); return; }
     if (st.zone === Z.ABOUT) { closeAbout(); return; }
+    if (st.zone === Z.RACEINFO) { closeRaceInfo(); return; }
+    if (st.zone === Z.WALL) { cancelWallpaper(false); return; }
     if (sheetOpen()) { closeSheets(); return; }
-    if (st.zone === Z.DRAWER) { closeDrawer(); return; }
+    if (inDrawer()) { closeDrawer(); return; }
     if (st.zone !== Z.SHELF && shelf.length) { st.zone = Z.SHELF; updateFocus(); return; }
+    if (TV.hasHome()) { openLeave(); return; }
     TV.back();
   }
 
   /** The pointer focuses what it's over (the Magic Remote, or a mouse when previewing). */
   function hover(node, zone, index) {
     node.onmouseover = function () {
-      if (saverOn || (sheetOpen() !== (zone === Z.APPS || zone === Z.SETTINGS || zone === Z.EDIT || zone === Z.LANG || zone === Z.CITY || zone === Z.KEY || zone === Z.ABOUT))) return;
-      if (zone === Z.DRAWER && st.zone !== Z.DRAWER) return;
-      if (zone !== Z.DRAWER && st.zone === Z.DRAWER && zone !== Z.SHELF) return;
-      if (zone === Z.TOP && index < 3 && !Data.hasKey()) return;   // the tabs are hidden without the picks
-      if (zone === Z.SHELF && st.zone === Z.DRAWER) closeDrawer();
+      if (saverOn || (sheetOpen() !== (zone === Z.APPS || zone === Z.SETTINGS || zone === Z.EDIT || zone === Z.LANG || zone === Z.CITY || zone === Z.KEY || zone === Z.ABOUT || zone === Z.LEAVE || zone === Z.WALL))) return;
+      if ((zone === Z.DRAWER || zone === Z.RACES) && !inDrawer()) return;
+      if (zone !== Z.DRAWER && zone !== Z.RACES && inDrawer() && zone !== Z.SHELF) return;
+      if (zone === Z.TOP && index < topMin()) return;   // the tabs are hidden without the picks
+      if (zone === Z.SHELF && inDrawer()) closeDrawer();
       st.zone = zone;
       if (zone === Z.TOP) { st.top = index; if (index < 3) selectTab(index); }
       else if (zone === Z.CARDS) st.card = index;
       else if (zone === Z.SHELF) st.shelf = index;
+      else if (zone === Z.RACES) st.races = index;
       else if (zone === Z.DRAWER) st.drawer = index;
       else if (zone === Z.APPS) st.grid = index;
       else if (zone === Z.SETTINGS) { if (st.row !== index) { st.row = index; traktStays(); } }
@@ -1913,6 +2508,8 @@
       else if (zone === Z.LANG) st.lang = index;
       else if (zone === Z.CITY) st.city = index;
       else if (zone === Z.KEY) st.key = index;
+      else if (zone === Z.LEAVE) st.leave = index;
+      else if (zone === Z.WALL) { st.wall = index; previewWallpaper(); }
       updateFocus();
     };
     node.onclick = function () { node.onmouseover(); activate(); };
@@ -1934,7 +2531,11 @@
   var lastNight = null;
 
   function checkNight() {
-    var night = Data.isNight(Date.now());
+    var bg = Prefs.background(), theme = Prefs.theme(), w = bg === 'photo' ? wallpaper() : null;
+    // Dark/Light background wins, then an explicit Theme, then the wallpaper's own brightness, then the clock.
+    var night = bg === 'dark' ? true : bg === 'light' ? false
+      : theme === 'dark' ? true : theme === 'light' ? false
+      : w ? w.tone === 'dark' : Data.isNight(Date.now());
     setClass(body, 'night', night);
     if (night === lastNight) return;
     lastNight = night;
@@ -1966,9 +2567,32 @@
     $('dim').className = 'layer' + (level ? ' d' + level : '');
   }
 
-  /** The screensaver's photos: picks with an app on the TV. */
+  /** The screensaver's photos: the picks with an app on the TV, or the wallpapers when there are no picks. */
   function saverPhotos() {
-    return Data.showcase().filter(function (p) { return p.backdrop && Data.usable(p.app); });
+    var out = Data.immichPhotos(), picks = Data.showcase(), i;   // your own photos from Immich, when it's set up
+    if (out.length) {
+      for (i = 0; i < out.length; i++) out[i].own = true;
+      return out;
+    }
+    for (i = 0; i < picks.length; i++) {
+      if (picks[i].backdrop && Data.usable(picks[i].app)) out.push({src: Data.image(picks[i].backdrop, 'original'), title: picks[i].title, app: picks[i].app});
+    }
+    if (out.length) return out;
+    // With the picks off (or no TMDB key), the wallpapers: from the chosen one, then the rest of the gallery.
+    var walls = window.WALLPAPERS || [], at = 0;
+    for (i = 0; i < walls.length; i++) if (walls[i].id === Prefs.wallpaper()) at = i;
+    for (i = 0; i < walls.length; i++) {
+      var w = walls[(at + i) % walls.length];
+      out.push({src: w.file, title: w.name});
+    }
+    return out;
+  }
+
+  /** Whether a w x h photo fills the 16:9 screen (cropped, with the slow zoom) rather than showing whole: as on Android, it may lose 30% at most. */
+  function saverFills(w, h) {
+    if (!(w > 0 && h > 0)) return true;
+    var photo = w / h, screen = 16 / 9;
+    return (photo < screen ? 1 - photo / screen : 1 - screen / photo) <= 0.30;
   }
 
   function showSaver() {
@@ -1984,25 +2608,36 @@
     el('div', 'date', clock);
     el('div', 'title', clock);
     var hint = el('div', 'hint', clock);
-    var front = a;
+    var front = a, run = 0;
     function next() {
       if (!saverOn) return;
       var p = photos.length ? photos[saverIndex++ % photos.length] : null;
-      var back = front === a ? b : a;
+      var back = front === a ? b : a, mine = ++run;
       if (p) {
-        back.style.backgroundImage = 'url(' + Data.image(p.backdrop, 'original') + ')';
+        back.style.backgroundImage = 'url(' + p.src + ')';
         back.style.webkitTransform = back.style.transform = 'scale(1.0)';
         clock.children[2].textContent = I18N.name(p.title);
         saverPick = p;
         // With Watch from the screensaver on, OK opens this title's app (any other key only closes).
         var target = Prefs.saverWatch() ? pickTarget(p) : null;
         hint.textContent = target ? trf('Press OK to watch on {app} · any other button to close', {app: I18N.name(target.app.title)}) : '';
-        setTimeout(function () {
-          setClass(back, 'on', true);
-          setClass(front, 'on', false);
-          back.style.webkitTransform = back.style.transform = 'scale(1.08) translateX(-1.5%)';
-          front = back;
-        }, 60);
+        var reveal = function (whole) {
+          if (!saverOn || mine !== run) return;
+          setClass(back, 'whole', whole);
+          setTimeout(function () {
+            setClass(back, 'on', true);
+            setClass(front, 'on', false);
+            // Your portraits and panoramas stay still and whole, on black; the rest fill the screen with a slow zoom.
+            if (!whole) back.style.webkitTransform = back.style.transform = 'scale(1.08) translateX(-1.5%)';
+            front = back;
+          }, 60);
+        };
+        if (p.own) {
+          var img = new Image();
+          img.onload = function () { reveal(!saverFills(img.naturalWidth, img.naturalHeight)); };
+          img.onerror = function () { reveal(false); };
+          img.src = p.src;
+        } else reveal(false);
       }
       tickSaverClock(clock);
       saverTimer = setTimeout(next, 12000);
@@ -2075,8 +2710,19 @@
 
   // MARK: - Keys
 
+  var held = {};   // OK and Back act once per press: a held key doesn't launch, or close, again
+  document.addEventListener('keyup', function (e) { held[e.keyCode] = false; });
+  // Launching an app swallows the key's release: forget the held keys when the app is left or comes back.
+  function letGo() { held = {}; }
+  document.addEventListener('visibilitychange', letGo);
+  window.addEventListener('focus', letGo);
+  window.addEventListener('blur', letGo);
   document.addEventListener('keydown', function (e) {
     var k = e.keyCode;
+    if (k === TV.keys.ok || k === TV.keys.back || k === 27 || k === 8) {
+      if (e.repeat || held[k]) { e.preventDefault(); return; }
+      held[k] = true;
+    }
     if (poke(k === TV.keys.ok)) { e.preventDefault(); return; }   // the first press only wakes the screen (or OK watches)
     if (typing(k)) return;
     if (k === TV.keys.left) move(-1, 0);
@@ -2106,6 +2752,7 @@
   // MARK: - Start
 
   function renderAll() {
+    applyLook();
     renderTop();
     renderQuotes();
     cards = [];
@@ -2113,6 +2760,7 @@
     renderShelf();
     renderDrawer();
     renderClock();
+    renderStatus();
     checkNight();
     if (st.zone === Z.SETTINGS) renderSettings();
     updateFocus();
@@ -2130,8 +2778,8 @@
     TV.returnHome(Prefs.homeReturns());
     TV.apps(function (list) {
       apps = list.filter(function (a) { return !hidden(a); });
-      Data.setApps(apps);
       pickShelf();
+      Data.setApps(shelf);
       TV.inputs(function (list2) {
         inputs = list2;
         if (done) done();
@@ -2153,16 +2801,19 @@
   }
 
   Data.onChange(function () {
+    if (st.zone === Z.SETTINGS) renderSettings();   // the Trakt code, the Immich albums
     renderQuotes();
     renderCards();
+    renderRaces();
     renderPanels();
     if (st.zone === Z.SETTINGS) syncSettingsRows();
     checkNight();
   });
 
-  /** drawer_first: the home screen rests with the drawer open (shelf in the middle, inputs and weather below). */
+  /** drawer_first: the home screen rests with the drawer open (the keys, the weather, and the season at the bottom). */
   function restInDrawer() {
     if (!CONFIG.drawerFirst || !drawerItems.length || st.zone !== Z.SHELF) return;
+    // On the keys, as before: the season below arrives when the fetch does, and ↓ reaches it then.
     st.zone = Z.DRAWER;
     st.drawer = 0;
     updateFocus();
@@ -2208,6 +2859,7 @@
   I18N.set(Prefs.language());
   direction();
   I18N.setClock(Prefs.clockFormat());
+  applyLook();    // the wallpaper and the look before the TV's app list comes back
   checkNight();   // now, from the last forecast: not after the TV lists its apps, with the day look until then
   // LG's screensaver waits only when ours will show: not under a sheet (ours waits there), and not without photos.
   TV.holdScreenSaver(function () { return !sheetOpen() && (saverMode() === 'clock' || saverPhotos().length > 0); });
@@ -2218,6 +2870,8 @@
   // Until Inter is in, the small clock has the fallback font's width: measured again then (and on every minute anyway).
   window.addEventListener('load', placeButtons);
   try { document.fonts.ready.then(placeButtons); } catch (e) {}
+  updateStatus();
+  if (Prefs.rotation() === 'open') stepWallpaper(1, true);   // Home just opened
   loadApps(function () {
     renderAll();
     restInDrawer();
@@ -2226,8 +2880,10 @@
   setInterval(function () {
     if (resting()) return;
     checkNight();
+    checkRotation();
     Data.refresh();
     applyDim();   // automatic: medium from 22:00, off again at 07:00
+    updateStatus();
     // Only on screen: behind another app nobody presses our keys, so idleAt grows old and the screensaver would start
     // there, turning photos every 12 s for nothing while Netflix or YouTube plays.
     if (!document.hidden && !saverOn && !ambientOn && !sheetOpen() && Date.now() - idleAt > SAVER_AFTER) {

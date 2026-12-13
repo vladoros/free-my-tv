@@ -280,7 +280,7 @@ function paged(movies, applied, headers) {
   p.Trakt.activity(function (err, a) { answers.push(a); });
   p.advance(1000);
   expect(p.to('/oauth/token').length, 1, 'two requests, one renewal');
-  expect(p.to('/oauth/token')[0].body, {refresh_token: 'REFRESH', client_id: 'CLIENT', redirect_uri: 'urn:ietf:wg:oauth:2.0:oob', grant_type: 'refresh_token'}, 'the renewal Trakt expects, without a secret');
+  expect(p.to('/oauth/token')[0].body, {refresh_token: 'REFRESH', client_id: 'CLIENT', redirect_uri: 'http://localhost', grant_type: 'refresh_token'}, 'the renewal Trakt expects, without a secret');
   expect(answers, ['Bearer NEW', 'Bearer NEW'], 'both go on with the new token');
   expect(JSON.parse(store['fmtv.trakt']).refresh, 'REFRESH2', 'the new refresh token is kept');
   expect(JSON.parse(store['fmtv.trakt']).user, 'ana', 'the account name stays');
@@ -377,6 +377,19 @@ function tmdb(r, trending, fresh) {
   p.Data.refresh();
   p.advance(60000);
   expect(p.to('trakt.tv').length, asked, 'signed out: Trakt is asked nothing more');
+})();
+
+// An older Trakt app knows only the urn: redirect: it's tried after localhost, kept, and the TV stays signed in.
+(function () {
+  var store = {'fmtv.trakt': JSON.stringify({access: 'OLD', refresh: 'REFRESH', expires: 0, user: 'ana'})};
+  var p = page({traktClientId: 'CLIENT'}, store, function (r) {
+    if (r.url !== 'https://api.trakt.tv/oauth/token') return {status: 200, json: {all: 'x'}};
+    return r.body.redirect_uri === 'http://localhost' ? {status: 400} : {status: 200, json: {access_token: 'NEW', refresh_token: 'REFRESH2', expires_in: 86400, created_at: 1800000000}};
+  });
+  p.Trakt.activity(function () {});
+  p.advance(5000);
+  expect(p.Trakt.signedIn(), true, 'the second redirect renews');
+  expect(JSON.parse(store['fmtv.trakt']).redirect, 'urn:ietf:wg:oauth:2.0:oob', 'the one that worked is kept');
 })();
 
 // Never signed in: the saved list's stamp is what it was before Trakt came, so an update fetches nothing again.
